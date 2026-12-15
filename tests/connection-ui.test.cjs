@@ -1,0 +1,522 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+function loadApp(fetch) {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'money-mode.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1].split('/* ---------- Nav build ---------- */')[0];
+  const status = { textContent: '', isConnected: true };
+  const actions = { innerHTML: '' };
+  const accountMain = { classList: { add(value) { accountMain.hidden = value === 'hide'; }, remove() { accountMain.hidden = false; } } };
+  const dashboard = { innerHTML: '', classList: { add(value) { dashboard.hidden = value === 'hide'; }, remove() { dashboard.hidden = false; } }, hidden: true };
+  const accountNav = { innerHTML: '', classList: { add() {}, remove() {} } };
+  const privacyView = { innerHTML: '', classList: { add() {}, remove() {} } };
+  const sessionValues = new Map();
+  const sessionStorage = { getItem(key) { return sessionValues.get(key) || null; }, setItem(key, value) { sessionValues.set(key, value); }, removeItem(key) { sessionValues.delete(key); } };
+  const elements = { connectionLoader: { hidden: true } };
+  const document = {
+    documentElement: { dataset: { deployment: 'preview' } },
+    getElementById(id) { return elements[id] || (id === 'googleConnectionStatus' ? status : id === 'googleConnectionActions' ? actions : id === 'accountMain' ? accountMain : id === 'accountDashboard' ? dashboard : id === 'accountNav' ? accountNav : id === 'privacyView' ? privacyView : { addEventListener() {} }); },
+    addEventListener() {}
+  };
+  const wrappedFetch = async (url, options) => {
+    const response = await fetch(url, options);
+    if (!response.ok || !response.json || !['/api/auth/session', '/api/records'].includes(url)) return response;
+    return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: '2026-12-09-v1' } : { privacyRequired: false }), ...await response.json() }) };
+  };
+  const context = vm.createContext({ document, sessionStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
+  vm.runInContext(script, context);
+  return { context, status, actions, accountMain, dashboard, accountNav, sessionStorage, elements, privacyView };
+}
+
+function prepareTransactionForm(fixture) {
+  Object.assign(fixture.elements, {
+    accountTxError: { textContent: '' }, accountTxSave: { disabled: false }, accountTxAmount: { value: '12.34' },
+    accountTxType: { value: 'expense' }, accountTxCategory: { value: 'Food' },
+    accountTxDescription: { value: 'Lunch' }, accountTxDate: { value: '2026-12-09' }
+  });
+  fixture.context.accountRecords = { Profile: [{ id: 'profile-one', name: 'Jordan', currency: 'TTD' }], Transactions: [], Assets: [], Liabilities: [], Receivables: [], Repayments: [] };
+  fixture.context.accountTxRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  fixture.context.closeModal = () => {};
+  fixture.context.toast = () => {};
+}
+
+test('signed-out users can start Google sign-in', async () => {
+  const fixture = loadApp(async () => ({ ok: true, json: async () => ({ authenticated: false }) }));
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.status.textContent, /Not connected/);
+  assert.match(fixture.actions.innerHTML, /href="\/api\/auth\/start"/);
+  assert.match(fixture.actions.innerHTML, /Continue with Google/);
+  assert.equal(fixture.elements.connectionLoader.hidden, true);
+});
+
+test('connection loader is visible while checking and hides after failure', async () => {
+  let rejectFetch;
+  const fixture = loadApp(() => new Promise((resolve, reject) => { rejectFetch = reject; }));
+  const refresh = fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.elements.connectionLoader.hidden, false);
+  rejectFetch(new Error('network'));
+  await refresh;
+  assert.equal(fixture.elements.connectionLoader.hidden, true);
+  assert.match(fixture.status.textContent, /unavailable/);
+  assert.match(fixture.actions.innerHTML, /Continue with Google/);
+});
+
+test('signed-in users trigger spreadsheet setup without entering the demo', async () => {
+  const calls = [];
+  const fixture = loadApp(async (url, options) => {
+    calls.push([url, options.method || 'GET']);
+    return url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ records: { Profile: [] } }) } : { ok: true };
+  });
+  await fixture.context.refreshGoogleConnection();
+  assert.deepEqual(calls, [['/api/auth/session', 'GET'], ['/api/sheets', 'POST'], ['/api/records', 'GET']]);
+  assert.match(fixture.status.textContent, /Finish setting up your profile/);
+  assert.match(fixture.actions.innerHTML, /onboardCountry/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'money-mode.html'), 'utf8');
+  assert.match(html, /financial entries are not saved/i);
+  assert.match(html, /id="demoApp"/);
+  assert.match(html, /href="\?demo=1"/);
+});
+
+test('setup failures do not claim a spreadsheet is connected', async () => {
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : { ok: false });
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.status.textContent, /needs attention/);
+  assert.doesNotMatch(fixture.status.textContent, /spreadsheet created/);
+});
+
+test('completed profiles see the personalized privacy notice before the dashboard', async () => {
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ privacyRequired: true, records: { Profile: [{ name: '<Jordan>' }] } }) } : { ok: true });
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.privacyView.innerHTML, /Hi &lt;Jordan&gt;/);
+  assert.match(fixture.privacyView.innerHTML, /not stored in InBalance/);
+  assert.match(fixture.privacyView.innerHTML, /<h2>Contact<\/h2><p>InBalance, New York, NY/);
+  assert.doesNotMatch(fixture.privacyView.innerHTML, /Money Mode/);
+  assert.match(fixture.privacyView.innerHTML, /privacyAcknowledge/);
+  assert.equal(fixture.dashboard.hidden, true);
+});
+
+
+test('completed profiles open their own dashboard without demo balances', async () => {
+  const records = { Profile: [{ id: 'profile-one', name: 'Jordan', currency: 'USD' }], Transactions: [], Assets: [], Liabilities: [], Receivables: [], Repayments: [] };
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ records }) } : { ok: true });
+  await fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.accountMain.hidden, true);
+  assert.equal(fixture.dashboard.hidden, false);
+  assert.match(fixture.dashboard.innerHTML, /What's good, Jordan/);
+  assert.match(fixture.dashboard.innerHTML, /\$ 0\.00/);
+  assert.ok(fixture.dashboard.innerHTML.indexOf('Net worth') < fixture.dashboard.innerHTML.indexOf('Savings &amp; loans'));
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Today's money mission/);
+  assert.match(fixture.dashboard.innerHTML, /Savings &amp; loans/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Daily check-in|Check-ins are still in development/);
+  assert.match(fixture.dashboard.innerHTML, /No income recorded this month/);
+  assert.ok(fixture.dashboard.innerHTML.indexOf('Recent activity') < fixture.dashboard.innerHTML.indexOf('Income vs. expenses'));
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /36,800|5,550|Alex/);
+  assert.match(fixture.dashboard.innerHTML, /Loan payments and money owed are still in development/);
+});
+
+test('production account hides the development banner but retains unconfirmed save warnings', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.context.document.documentElement.dataset.deployment = 'production';
+  fixture.context.renderAccountDashboard(fixture.context.accountRecords);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /testing|sample|Loan payments and money owed are still in development/i);
+  assert.match(fixture.dashboard.innerHTML, /Fictional data/);
+  fixture.sessionStorage.setItem('moneyMode.pendingTransaction.profile-one', 'unconfirmed');
+  fixture.context.renderAccountDashboard(fixture.context.accountRecords);
+  assert.match(fixture.dashboard.innerHTML, /previous save could not be confirmed/i);
+  assert.equal(fixture.context.accountWriteBlocked, true);
+});
+
+test('account dashboard calculates cash flow and net worth from Sheet records', async () => {
+  const date = new Date();
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const records = {
+    Profile: [{ id: 'profile-one', name: '<Jordan>', currency: 'TTD' }],
+    Transactions: [
+      { type: 'income', category: 'Salary', amountMinor: 100000, date: day, createdAt: '2026-01-01T00:00:00.000Z' },
+      { type: 'expense', category: 'Food', amountMinor: 10000, date: day, createdAt: '2026-01-01T00:00:00.000Z' },
+      { type: 'repayment', category: 'Money owed received', amountMinor: 5000, date: day, createdAt: '2026-01-01T00:00:00.000Z' }
+    ],
+    Assets: [{ balanceMinor: 50000 }],
+    Liabilities: [{ balanceMinor: 20000 }],
+    Receivables: [{ id: 'owed', originalMinor: 10000 }],
+    Repayments: [{ type: 'receivable', relatedId: 'owed', principalMinor: 5000 }]
+  };
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ records }) } : { ok: true });
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.dashboard.innerHTML, /What's good, &lt;Jordan&gt;/);
+  assert.match(fixture.dashboard.innerHTML, /\$ 1,000\.00/);
+  assert.match(fixture.dashboard.innerHTML, /\$ 950\.00/);
+  assert.match(fixture.dashboard.innerHTML, /\$ 350\.00/);
+  assert.match(fixture.dashboard.innerHTML, /90%/);
+  assert.match(fixture.dashboard.innerHTML, /TTD/);
+});
+
+test('overpaid receivables do not display a misleading dashboard', async () => {
+  const records = { Profile: [{ id: 'profile-one', name: 'Jordan', currency: 'TTD' }], Transactions: [], Assets: [], Liabilities: [], Receivables: [{ id: 'owed', originalMinor: 100 }], Repayments: [{ type: 'receivable', relatedId: 'owed', principalMinor: 101 }] };
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ records }) } : { ok: true });
+  await fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.dashboard.hidden, true);
+  assert.match(fixture.status.textContent, /unavailable/);
+});
+
+test('a confirmed account transaction refreshes from the Sheet and clears the pending ID', async () => {
+  let submitted;
+  let fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/transactions') {
+      submitted = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) };
+    }
+    const records = { ...fixture.context.accountRecords, Transactions: [{ id: submitted.requestId, type: submitted.type, category: submitted.category, amountMinor: submitted.amountMinor, description: submitted.description, date: submitted.date, createdAt: '2026-12-09T12:00:00.000Z' }] };
+    return { ok: true, json: async () => ({ records }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountPage = 'activity';
+  fixture.elements.accountTxList = { innerHTML: '' };
+  await fixture.context.saveAccountTransaction({ preventDefault() {} });
+  assert.equal(submitted.amountMinor, 1234);
+  assert.equal(submitted.requestId, '4a0d964b-b0c8-4cea-b0da-03f88393d775');
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.equal(fixture.context.accountRecords.Transactions.length, 1);
+  assert.equal(fixture.context.accountWriteBlocked, false);
+  assert.match(fixture.dashboard.innerHTML, /Your transactions/);
+  assert.match(fixture.elements.accountTxList.innerHTML, /Lunch/);
+});
+
+test('account sections have separate pages and budget totals use current records', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  const date = new Date();
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
+  fixture.context.accountRecords.Budgets = [{ category: 'Food', limitMinor: 10000 }];
+  fixture.context.accountRecords.Transactions = [
+    { type: 'expense', category: 'Food', amountMinor: 2500, date: day, createdAt: day }
+  ];
+  const sections = {
+    '#accountBudgets': '<section>Food budget controls</section>',
+    '#accountBalances': '<section>Balance controls</section>',
+    '#accountGoals': '<section>Goal controls</section>',
+    '#accountAnalytics': '<section>Account analytics</section>',
+    '.stats .card': '<section>Net worth</section>',
+    '.stats': '<section>Account totals</section>',
+    '.notice': '<aside>Testing notice</aside>'
+  };
+  fixture.dashboard.querySelector = selector => ({ outerHTML: sections[selector] });
+  for (const [page, heading] of [['budget', 'Your budgets'], ['networth', 'Your net worth'], ['goals', 'Goals &amp; money owed'], ['dashboard', 'Your money, in focus']]) {
+    fixture.context.goAccount(page);
+    assert.match(fixture.dashboard.innerHTML, new RegExp(heading));
+    assert.match(fixture.accountNav.innerHTML, new RegExp(`aria-current="page" onclick="goAccount\\('${page}'\\)"`));
+    assert.doesNotMatch(fixture.dashboard.innerHTML, /36,800|5,550|Monthly salary/);
+    if (page === 'budget') {
+      assert.match(fixture.dashboard.innerHTML, /\$ 100\.00/);
+      assert.match(fixture.dashboard.innerHTML, /\$ 25\.00/);
+      assert.match(fixture.dashboard.innerHTML, /\$ 75\.00/);
+    }
+  }
+});
+
+test('production account sections render without a notice banner', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.context.document.documentElement.dataset.deployment = 'production';
+  const sections = {
+    '#accountBudgets': '<section>Budgets</section>', '#accountBalances': '<section>Balances</section>',
+    '#accountGoals': '<section>Goals</section>', '#accountAnalytics': '<section>Analytics</section>',
+    '.stats .card': '<section>Net worth</section>', '.stats': '<section>Totals</section>'
+  };
+  fixture.dashboard.querySelector = selector => sections[selector] ? { outerHTML: sections[selector] } : null;
+  fixture.context.goAccount('budget');
+  assert.match(fixture.dashboard.innerHTML, /Your budgets/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Page unavailable|Loan payments and money owed are still in development/);
+});
+
+test('budget navigation indicates the active page only when selected', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  fixture.context.setAccountNavigation('home');
+  assert.match(fixture.accountNav.innerHTML, /aria-label="Budgets" data-nav-page="budget"[^>]*class=""/);
+  assert.doesNotMatch(fixture.accountNav.innerHTML, /aria-label="Budgets"[^>]*aria-current=/);
+  fixture.context.setAccountNavigation('budget');
+  assert.match(fixture.accountNav.innerHTML, /aria-label="Budgets"[^>]*class="active" aria-current="page"/);
+});
+
+test('invalid account totals show an error instead of an incomplete page', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Assets = [{ balanceMinor: Number.MAX_SAFE_INTEGER }, { balanceMinor: 1 }];
+  fixture.context.console = { error() {} };
+  fixture.context.goAccount('networth');
+  assert.match(fixture.dashboard.innerHTML, /Page unavailable/);
+  assert.match(fixture.dashboard.innerHTML, /contact support/);
+  assert.equal(fixture.context.accountWriteBlocked, true);
+});
+
+test('an uncertain save blocks another write until its ID is found in the Sheet', async () => {
+  const fixture = loadApp(async () => { throw new Error('network'); });
+  prepareTransactionForm(fixture);
+  await fixture.context.saveAccountTransaction({ preventDefault() {} });
+  const pending = fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one');
+  assert.equal(pending, fixture.context.accountTxRequestId);
+  assert.equal(fixture.context.accountWriteBlocked, true);
+  assert.match(fixture.elements.accountTxError.textContent, /could not be confirmed/);
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), true);
+  fixture.context.accountRecords.Transactions.push({ id: pending });
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), false);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});
+
+test('a rejected transaction clears the pending ID without claiming it was saved', async () => {
+  const fixture = loadApp(async () => ({ ok: false, status: 400 }));
+  prepareTransactionForm(fixture);
+  await fixture.context.saveAccountTransaction({ preventDefault() {} });
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.equal(fixture.context.accountWriteBlocked, false);
+  assert.match(fixture.elements.accountTxError.textContent, /not saved/);
+});
+
+test('account activity lists only the signed-in user transactions', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.elements.accountTxList = { innerHTML: '' };
+  fixture.context.accountRecords.Transactions = [
+    { type: 'income', category: 'Salary', amountMinor: 500, date: '2026-12-09', createdAt: '2026-12-09T12:00:00.000Z', description: 'Pay' },
+    { type: 'expense', category: 'Food', amountMinor: 125, date: '2026-12-08', createdAt: '2026-12-08T12:00:00.000Z', description: 'Lunch' }
+  ];
+  fixture.context.renderAccountActivity();
+  assert.match(fixture.elements.accountTxList.innerHTML, /Pay/);
+  assert.match(fixture.elements.accountTxList.innerHTML, /Lunch/);
+  assert.doesNotMatch(fixture.elements.accountTxList.innerHTML, /Monthly salary/);
+  fixture.context.filterAccountTransactions('expense');
+  assert.match(fixture.elements.accountTxList.innerHTML, /Lunch/);
+  assert.doesNotMatch(fixture.elements.accountTxList.innerHTML, /Pay/);
+});
+
+test('account activity groups dates and keeps groups correct after filtering', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.elements.accountTxList = { innerHTML: '' };
+  fixture.context.accountRecords.Transactions = [
+    { id: 'a', type: 'expense', category: 'Food', amountMinor: 125, date: '2025-12-08', createdAt: '2025-12-08T12:00:00Z', description: 'Earlier' },
+    { id: 'b', type: 'income', category: 'Salary', amountMinor: 500, date: '2026-12-08', createdAt: '2026-12-08T12:00:00Z', description: 'Pay' },
+    { id: 'c', type: 'expense', category: 'Food', amountMinor: 250, date: '2026-12-08', createdAt: '2026-12-08T13:00:00Z', description: 'Lunch' }
+  ];
+  fixture.context.renderAccountActivity();
+  let html = fixture.elements.accountTxList.innerHTML;
+  assert.equal((html.match(/class="transaction-date"/g) || []).length, 2);
+  assert.ok(html.indexOf('2026</h3>') < html.indexOf('Lunch'));
+  assert.ok(html.indexOf('Pay') < html.indexOf('2025</h3>'));
+  assert.match(html, /Edit transaction/);
+  assert.match(html, /<small>Food<\/small>/);
+  assert.doesNotMatch(html, /<small>Food ·/);
+  fixture.context.filterAccountTransactions('income');
+  html = fixture.elements.accountTxList.innerHTML;
+  assert.equal((html.match(/class="transaction-date"/g) || []).length, 1);
+  assert.match(html, /Pay/);
+  assert.doesNotMatch(html, /Lunch|Earlier/);
+  fixture.context.renderAccountDashboard(fixture.context.accountRecords);
+  assert.match(fixture.dashboard.innerHTML, /Food ·/);
+});
+
+test('account budgets describe healthy, nearly spent and exceeded limits', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  const day = `${fixture.context.monthKey()}-01`;
+  fixture.context.accountRecords.Budgets = [
+    { category: 'Food', limitMinor: 10000 }, { category: 'Travel', limitMinor: 10000 }, { category: 'Fun', limitMinor: 10000 }
+  ];
+  fixture.context.accountRecords.Transactions = [
+    { type: 'expense', category: 'Food', amountMinor: 7900, date: day, createdAt: day },
+    { type: 'expense', category: 'Travel', amountMinor: 8000, date: day, createdAt: day },
+    { type: 'expense', category: 'Fun', amountMinor: 10001, date: day, createdAt: day }
+  ];
+  fixture.context.renderAccountDashboard(fixture.context.accountRecords);
+  assert.match(fixture.dashboard.innerHTML, /color:var\(--green\)">On track/);
+  assert.match(fixture.dashboard.innerHTML, /color:var\(--amber\)">Nearly spent/);
+  assert.match(fixture.dashboard.innerHTML, /color:var\(--red\)">Over budget/);
+  assert.match(fixture.dashboard.innerHTML, /\$ 0\.01 over/);
+});
+
+test('sign-out clears the account dashboard and in-memory records', async () => {
+  const fixture = loadApp(async url => url === '/api/auth/logout' ? { ok: true } : { ok: true, json: async () => ({ authenticated: false }) });
+  prepareTransactionForm(fixture);
+  fixture.dashboard.innerHTML = 'private account data';
+  await fixture.context.signOutGoogle();
+  assert.equal(fixture.context.accountRecords, null);
+  assert.equal(fixture.context.accountTxRequestId, null);
+  assert.equal(fixture.dashboard.innerHTML, '');
+  assert.equal(fixture.dashboard.hidden, true);
+  assert.match(fixture.actions.innerHTML, /Continue with Google/);
+});
+
+test('a confirmed budget is read back and clears its pending save', async () => {
+  let submitted;
+  let fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/budgets') {
+      submitted = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) };
+    }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Budgets: [{ id: submitted.requestId, category: submitted.category, limitMinor: submitted.limitMinor }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.context.accountBudgetRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  Object.assign(fixture.elements, { accountBudgetError: { textContent: '' }, accountBudgetSave: { disabled: false }, accountBudgetLimit: { value: '50.25' }, accountBudgetCategory: { value: 'Food' } });
+  await fixture.context.saveAccountBudget({ preventDefault() {} });
+  assert.equal(submitted.limitMinor, 5025);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.match(fixture.dashboard.innerHTML, /\$ 50\.25 left/);
+});
+
+test('uncertain budgets block saves until the matching budget is read back', async () => {
+  const fixture = loadApp(async () => { throw new Error('network'); });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.context.accountBudgetRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  Object.assign(fixture.elements, { accountBudgetError: { textContent: '' }, accountBudgetSave: { disabled: false }, accountBudgetLimit: { value: '50' }, accountBudgetCategory: { value: 'Food' } });
+  await fixture.context.saveAccountBudget({ preventDefault() {} });
+  assert.equal(fixture.context.accountWriteBlocked, true);
+  assert.match(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), /^budget:/);
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), true);
+  fixture.context.accountRecords.Budgets.push({ id: fixture.context.accountBudgetRequestId });
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), false);
+});
+
+test('ordinary transactions show edit and delete controls while linked repayments do not', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  fixture.context.accountRecords = { Profile: [{ currency: 'TTD' }] };
+  const ordinary = { id: 'transaction', type: 'expense', category: 'Food', description: 'Lunch', amountMinor: 125, date: '2026-12-09', relatedId: null };
+  assert.match(fixture.context.accountTxRow(ordinary), /\$ 1\.25/);
+  assert.match(fixture.context.accountTxRow(ordinary), /Edit transaction/);
+  assert.match(fixture.context.accountTxRow(ordinary), /Delete transaction/);
+  assert.doesNotMatch(fixture.context.accountTxRow({ ...ordinary, type: 'repayment', category: 'Money owed received' }), /Edit transaction/);
+});
+
+test('editing sends a snapshot and confirms the change event from the Sheet', async () => {
+  let submitted;
+  let fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/transactions') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    const updated = { ...fixture.context.accountTxExpected, amountMinor: submitted.replacement.amountMinor };
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Transactions: [updated], TransactionEvents: [{ id: submitted.requestId }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountTxExpected = { id: 'original', type: 'expense', category: 'Food', amountMinor: 100, currency: 'TTD', description: 'Lunch', date: '2026-12-09', relatedId: null, createdAt: '2026-12-09T12:00:00.000Z', updatedAt: '2026-12-09T12:00:00.000Z' };
+  await fixture.context.saveAccountTransaction({ preventDefault() {} });
+  assert.equal(submitted.operation, 'edit');
+  assert.equal(submitted.expected.id, 'original');
+  assert.equal(submitted.replacement.amountMinor, 1234);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});
+
+test('deletion confirms the change event and removes the transaction from the account', async () => {
+  let submitted;
+  let fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/transactions') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Transactions: [], TransactionEvents: [{ id: submitted.requestId }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountTxExpected = { id: 'original', type: 'expense', category: 'Food', amountMinor: 100, currency: 'TTD', description: 'Lunch', date: '2026-12-09', relatedId: null, createdAt: '2026-12-09T12:00:00.000Z', updatedAt: '2026-12-09T12:00:00.000Z' };
+  await fixture.context.deleteAccountTransaction({ preventDefault() {} });
+  assert.equal(submitted.operation, 'delete');
+  assert.equal(submitted.expected.id, 'original');
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.equal(fixture.context.accountRecords.Transactions.length, 0);
+});
+
+test('budget editing confirms the change event and refreshes the amount', async () => {
+  let submitted, fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/budgets') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    const updated = { ...fixture.context.accountBudgetExpected, limitMinor: submitted.replacement.limitMinor };
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Budgets: [updated], BudgetEvents: [{ id: 'budget-edit:' + submitted.requestId + ':target:hash' }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.context.accountBudgetRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  fixture.context.accountBudgetExpected = { id: 'dd4dcbf0-1598-4bce-bfaf-ddddc4d747ae', category: 'Food', limitMinor: 10000, currency: 'TTD', createdAt: '2026-12-09T12:00:00.000Z', updatedAt: '2026-12-09T12:00:00.000Z' };
+  Object.assign(fixture.elements, { accountBudgetError: { textContent: '' }, accountBudgetSave: { disabled: false }, accountBudgetLimit: { value: '150.25' }, accountBudgetCategory: { value: 'Food' } });
+  await fixture.context.saveAccountBudget({ preventDefault() {} });
+  assert.equal(submitted.operation, 'edit');
+  assert.equal(submitted.replacement.limitMinor, 15025);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.match(fixture.dashboard.innerHTML, /\$ 150\.25 left/);
+});
+
+test('budget deletion confirms the change event and removes the budget', async () => {
+  let submitted, fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/budgets') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Budgets: [], BudgetEvents: [{ id: 'budget-delete:' + submitted.requestId + ':target:hash' }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.context.accountBudgetRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  fixture.context.accountBudgetExpected = { id: 'dd4dcbf0-1598-4bce-bfaf-ddddc4d747ae', category: 'Food', limitMinor: 10000, currency: 'TTD', createdAt: '2026-12-09T12:00:00.000Z', updatedAt: '2026-12-09T12:00:00.000Z' };
+  Object.assign(fixture.elements, { accountBudgetError: { textContent: '' }, accountBudgetSave: { disabled: false } });
+  await fixture.context.deleteAccountBudget({ preventDefault() {} });
+  assert.equal(submitted.operation, 'delete');
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.equal(fixture.context.accountRecords.Budgets.length, 0);
+});
+
+test('a confirmed savings balance updates account net worth without becoming income', async () => {
+  let submitted, fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/balances') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Assets: [{ id: submitted.requestId, name: submitted.name, kind: submitted.kind, balanceMinor: submitted.balanceMinor }] } }) };
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountBalanceRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  Object.assign(fixture.elements, { accountBalanceError: { textContent: '' }, accountBalanceSave: { disabled: false }, accountBalanceAmount: { value: '150.25' }, accountBalanceName: { value: 'Savings' }, accountBalanceKind: { value: 'savings' } });
+  await fixture.context.saveAccountBalance({ preventDefault() {} });
+  assert.equal(submitted.balanceMinor, 15025);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.match(fixture.dashboard.innerHTML, /\$ 150\.25/);
+  assert.equal(fixture.context.accountRecords.Transactions.length, 0);
+});
+
+test('an uncertain balance save blocks additional writes until confirmed', async () => {
+  const fixture = loadApp(async () => { throw new Error('network'); });
+  prepareTransactionForm(fixture);
+  fixture.context.accountBalanceRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  Object.assign(fixture.elements, { accountBalanceError: { textContent: '' }, accountBalanceSave: { disabled: false }, accountBalanceAmount: { value: '50' }, accountBalanceName: { value: 'Loan' }, accountBalanceKind: { value: 'loan' } });
+  await fixture.context.saveAccountBalance({ preventDefault() {} });
+  assert.equal(fixture.context.accountWriteBlocked, true);
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), true);
+  fixture.context.accountRecords.Liabilities.push({ id: fixture.context.accountBalanceRequestId });
+  assert.equal(fixture.context.checkPendingTransaction(fixture.context.accountRecords), false);
+});
+
+test('goal creation saves progress without adding an asset', async () => {
+  let submitted, fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/goals') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Goals: [{ id: submitted.requestId, name: submitted.name, targetMinor: submitted.targetMinor, progressMinor: submitted.progressMinor }] } }) };
+  });
+  prepareTransactionForm(fixture); fixture.context.accountRecords.Goals = [];
+  fixture.context.accountGoalRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  Object.assign(fixture.elements, { accountGoalError: { textContent: '' }, accountGoalSave: { disabled: false }, accountGoalName: { value: 'Emergency fund' }, accountGoalTarget: { value: '1000' }, accountGoalProgress: { value: '50' } });
+  await fixture.context.saveAccountGoal({ preventDefault() {} });
+  assert.equal(submitted.targetMinor, 100000); assert.equal(submitted.progressMinor, 5000);
+  assert.equal(fixture.context.accountRecords.Assets.length, 0); assert.match(fixture.dashboard.innerHTML, /Emergency fund/);
+});
+
+test('goal editing confirms its history event', async () => {
+  let submitted, fixture;
+  fixture = loadApp(async (url, options) => {
+    if (url === '/api/goals') { submitted = JSON.parse(options.body); return { ok: true, json: async () => ({ record: { id: submitted.requestId } }) }; }
+    return { ok: true, json: async () => ({ records: { ...fixture.context.accountRecords, Goals: [{ ...fixture.context.accountGoalExpected, ...submitted.replacement }], GoalEvents: [{ id: 'goal-edit:' + submitted.requestId + ':target:hash' }] } }) };
+  });
+  prepareTransactionForm(fixture); fixture.context.accountRecords.Goals = [];
+  fixture.context.accountGoalRequestId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
+  fixture.context.accountGoalExpected = { id: 'dd4dcbf0-1598-4bce-bfaf-ddddc4d747ae', name: 'Emergency fund', targetMinor: 100000, progressMinor: 5000, currency: 'TTD', createdAt: '2026-12-09T12:00:00.000Z', updatedAt: '2026-12-09T12:00:00.000Z' };
+  Object.assign(fixture.elements, { accountGoalError: { textContent: '' }, accountGoalSave: { disabled: false }, accountGoalName: { value: 'Emergency fund' }, accountGoalTarget: { value: '1000' }, accountGoalProgress: { value: '75' } });
+  await fixture.context.saveAccountGoal({ preventDefault() {} });
+  assert.equal(submitted.operation, 'edit'); assert.equal(submitted.replacement.progressMinor, 7500);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});

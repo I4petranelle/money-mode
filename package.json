@@ -1,0 +1,17 @@
+{
+  "name": "money-mode",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@googleapis/sheets": "^18.1.3",
+    "google-auth-library": "^11.4.0",
+    "pg": "^8.23.1"
+  }
+}
