@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sign-in activity | InBalance Admin</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#172b3a;background:#f7f9fb}*{box-sizing:border-box}body{margin:0}.wrap{max-width:940px;margin:36px auto;padding:0 20px}.head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}h1{font-size:26px;margin:0}a{color:#0757b8}.card{background:white;border:1px solid #e5eaf0;border-radius:14px;padding:20px;box-shadow:0 4px 18px #172b3a0b}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}.label{font-size:12px;color:#687887;text-transform:uppercase;letter-spacing:.05em}.value{font-size:27px;font-weight:700;margin-top:8px}.muted{color:#687887;line-height:1.55}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #edf0f3}th{font-size:12px;color:#687887;text-transform:uppercase}td{font-size:14px}.status{margin-top:18px}.note{font-size:12px;color:#687887;margin-top:14px}@media(max-width:650px){.stats{grid-template-columns:1fr}.head{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body><main class="wrap">
+  <header class="head"><h1>Sign-in activity</h1><a href="/app">Back to InBalance</a></header>
+  <p class="muted">Login totals and pseudonymous account references. No names or email addresses are shown.</p>
+  <div id="status" class="status muted" role="status">Loading sign-in activity…</div>
+  <section id="report" hidden>
+    <div class="stats">
+      <article class="card"><div class="label">Connected accounts</div><div class="value" id="connected">—</div></article>
+      <article class="card"><div class="label">Signed in within 24 hours</div><div class="value" id="active">—</div></article>
+      <article class="card"><div class="label">Sign-ins for existing accounts</div><div class="value" id="signins">—</div></article>
+    </div>
+    <section class="card"><h2>Account activity</h2><div class="table-wrap"><table><thead><tr><th>Account reference</th><th>Last successful sign-in</th><th>Sign-in count</th></tr></thead><tbody id="accounts"></tbody></table></div><p class="note">Account references are stable pseudonyms. Deleting an InBalance account also removes its login statistics. The list shows up to 200 most recently active accounts.</p></section>
+  </section>
+</main>
+<script>
+const statusNode=document.getElementById('status');
+function count(value){const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat().format(n):'0'}
+async function load(){
+  try{
+    const response=await fetch('/api/admin',{credentials:'same-origin',cache:'no-store'});
+    const body=await response.json();
+    if(response.status===401){statusNode.innerHTML='Sign in to InBalance first, then return to this page. <a href="/app">Open sign-in</a>.';return}
+    if(response.status===403){statusNode.textContent='This Google account is not on the admin allowlist.';return}
+    if(!response.ok)throw new Error('unavailable');
+    document.getElementById('connected').textContent=count(body.summary.connected_accounts);
+    document.getElementById('active').textContent=count(body.summary.accounts_logged_in_24h);
+    document.getElementById('signins').textContent=count(body.summary.sign_ins_for_existing_accounts);
+    const rows=document.getElementById('accounts');
+    body.accounts.forEach(account=>{const row=document.createElement('tr');for(const value of [account.accountReference,account.lastLoginAt?new Date(account.lastLoginAt).toLocaleString():'—',count(account.loginCount)]){const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell)}rows.appendChild(row)});
+    document.getElementById('report').hidden=false;statusNode.textContent='';
+  }catch{statusNode.textContent='Sign-in activity is temporarily unavailable.'}
+}
+load();
+</script></body></html>

@@ -8,3 +8,4 @@ const environment = process.env.VERCEL_ENV === 'production' ? 'production' : 'pr
 writeFileSync(join(root, 'public', 'money-mode.html'), html.replace('data-deployment="preview"', `data-deployment="${environment}"`));
 copyFileSync(join(root, 'assets', 'money-mode-icon.png'), join(root, 'public', 'money-mode-icon.png'));
 copyFileSync(join(root, 'assets', 'inbalance-icon.svg'), join(root, 'public', 'inbalance-icon.svg'));
+copyFileSync(join(root, 'admin.html'), join(root, 'public', 'admin.html'));

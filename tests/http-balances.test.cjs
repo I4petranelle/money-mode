@@ -5,7 +5,7 @@ function response() { return { setHeader() {}, status(code) { this.statusCode = 
 
 test('balance writes require authentication and same-origin requests', async () => {
   let written;
-  const handler = createBalanceHandler({ origin: 'https://app.example', auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: '2026-12-09-v1' } : null }, writeBalance: async (...args) => { written = args; return { id: 'id' }; } });
+  const handler = createBalanceHandler({ origin: 'https://app.example', auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: '2026-12-23-v1' } : null }, writeBalance: async (...args) => { written = args; return { id: 'id' }; } });
   const request = { method: 'POST', headers: { origin: 'https://app.example', 'content-type': 'application/json', cookie: '__Host-mm_session=session' }, body: { name: 'Savings' } };
   const denied = response();
   await handler({ ...request, headers: { ...request.headers, origin: 'https://other.example' } }, denied);

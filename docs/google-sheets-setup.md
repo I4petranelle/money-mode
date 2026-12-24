@@ -44,6 +44,47 @@ authorized database administrator. The schema contains connection metadata,
 encrypted refresh tokens, short-lived OAuth attempts and sessions; it must not
 contain financial records.
 
+For the Vercel Preview database, pull Preview variables to the ignored
+`.env.preview.local` file, then run
+`node --env-file=.env.preview.local scripts/apply-preview-schema.cjs --preview`.
+The script requires an explicit Preview flag and uses only
+`MONEY_MODE_DATABASE_URL`. Apply production schema changes through your
+authorized production database administrator workflow.
+
+The connection record also stores the timestamp and running count of successful
+sign-ins. It does not store an email address or name, and it does not retain a
+per-login event history. Apply `server/schema.sql` before deploying this change;
+existing connections start at zero and are counted on their next successful
+sign-in. The privacy notice version was updated, so existing users will be asked
+to acknowledge it again before viewing or changing financial records. Deleting
+an InBalance account also deletes its login count and last-login timestamp.
+
+The private `/admin` view requires an authenticated session created from a
+verified Google email in the server-only `MONEY_MODE_ADMIN_EMAILS` environment
+variable. Add only trusted admin addresses, comma-separated, separately for
+Preview and Production. Admin access is set on sign-in, so an admin must sign
+out and sign in again after the allowlist changes. If the variable is empty,
+all accounts are denied admin access.
+
+To review aggregate sign-ins from a restricted database console:
+
+```sql
+SELECT
+  COUNT(*) FILTER (WHERE last_login_at >= NOW() - INTERVAL '24 hours') AS accounts_logged_in_24h,
+  COALESCE(SUM(login_count), 0) AS sign_ins_for_existing_accounts
+FROM google_connections;
+```
+
+To review account-level activity, use the stable opaque Google subject only in
+the restricted database console. Do not put it in public analytics or logs:
+
+```sql
+SELECT google_subject AS account_reference, last_login_at, login_count
+FROM google_connections
+WHERE last_login_at IS NOT NULL
+ORDER BY last_login_at DESC;
+```
+
 Set these server-side environment variables separately for each environment:
 
 - `APP_ORIGIN`: exact HTTPS origin without a trailing slash.

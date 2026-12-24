@@ -16,7 +16,7 @@ function isRandomToken(token) {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
 }
 
-function createGoogleAuth({ client, clientId, store, cipher }) {
+function createGoogleAuth({ client, clientId, store, cipher, adminEmails = new Set() }) {
   return {
     async start() {
       const state = randomToken();
@@ -60,7 +60,9 @@ function createGoogleAuth({ client, clientId, store, cipher }) {
       await store.saveConnection(identity.sub, encryptedToken);
       const sessionToken = randomToken();
       const expiresAt = new Date(Date.now() + SESSION_LIFETIME_MS);
-      await store.createSession(hashToken(sessionToken), identity.sub, expiresAt);
+      const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
+      const isAdmin = identity.email_verified === true && adminEmails.has(email);
+      await store.createSession(hashToken(sessionToken), identity.sub, expiresAt, isAdmin);
       return { sessionToken, expiresAt };
     },
     async getSession(sessionToken) {

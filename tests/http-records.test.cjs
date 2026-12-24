@@ -9,7 +9,7 @@ function response() {
 
 test('records are read only for the authenticated subject and never cached', async () => {
   let subject;
-  const handler = createRecordsHandler({ auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: '2026-12-09-v1' } : null }, readRecords: async value => { subject = value; return { Transactions: [] }; } });
+  const handler = createRecordsHandler({ auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: '2026-12-23-v1' } : null }, readRecords: async value => { subject = value; return { Transactions: [] }; } });
   const anonymous = response();
   await handler({ method: 'GET', headers: {} }, anonymous);
   assert.equal(anonymous.statusCode, 401);

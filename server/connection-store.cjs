@@ -24,11 +24,24 @@ function createConnectionStore(pool) {
       const existing = await pool.query('SELECT google_subject FROM google_connections WHERE google_subject = $1', [subject]);
       if (!existing.rows.length) throw new Error('Google did not provide a refresh token');
     },
-    async createSession(sessionHash, subject, expiresAt) {
-      await pool.query('INSERT INTO user_sessions (session_hash, google_subject, expires_at) VALUES ($1, $2, $3)', [sessionHash, subject, expiresAt]);
+    async createSession(sessionHash, subject, expiresAt, isAdmin = false) {
+      const result = await pool.query(
+        `WITH created_session AS (
+          INSERT INTO user_sessions (session_hash, google_subject, expires_at, is_admin)
+          VALUES ($1, $2, $3, $4)
+          RETURNING google_subject
+        )
+        UPDATE google_connections
+        SET last_login_at = NOW(), login_count = login_count + 1, updated_at = NOW()
+        FROM created_session
+        WHERE google_connections.google_subject = created_session.google_subject
+        RETURNING google_connections.google_subject`,
+        [sessionHash, subject, expiresAt, Boolean(isAdmin)]
+      );
+      if (result.rowCount !== 1) throw new Error('Login could not be recorded');
     },
     async getSession(sessionHash) {
-      const result = await pool.query('SELECT user_sessions.google_subject, google_connections.privacy_version FROM user_sessions JOIN google_connections ON google_connections.google_subject = user_sessions.google_subject WHERE user_sessions.session_hash = $1 AND user_sessions.expires_at > NOW()', [sessionHash]);
+      const result = await pool.query('SELECT user_sessions.google_subject, user_sessions.is_admin, google_connections.privacy_version FROM user_sessions JOIN google_connections ON google_connections.google_subject = user_sessions.google_subject WHERE user_sessions.session_hash = $1 AND user_sessions.expires_at > NOW()', [sessionHash]);
       return result.rows[0] || null;
     },
     async acceptPrivacy(subject, version) {
@@ -49,6 +62,14 @@ function createConnectionStore(pool) {
     async getReadyConnection(subject) {
       const result = await pool.query("SELECT spreadsheet_id, encrypted_refresh_token FROM google_connections WHERE google_subject = $1 AND provisioning_status = 'ready' AND spreadsheet_id IS NOT NULL", [subject]);
       return result.rows[0] || null;
+    },
+    async getLoginStats() {
+      const summary = await pool.query(`SELECT COUNT(*)::int AS connected_accounts,
+        COUNT(*) FILTER (WHERE last_login_at >= NOW() - INTERVAL '24 hours')::int AS accounts_logged_in_24h,
+        COALESCE(SUM(login_count), 0)::bigint AS sign_ins_for_existing_accounts
+        FROM google_connections`);
+      const accounts = await pool.query('SELECT google_subject, last_login_at, login_count FROM google_connections WHERE last_login_at IS NOT NULL ORDER BY last_login_at DESC LIMIT 200');
+      return { summary: summary.rows[0], accounts: accounts.rows };
     },
     async claimWrite(subject) {
       const result = await pool.query("UPDATE google_connections SET write_status = 'in_progress', updated_at = NOW() WHERE google_subject = $1 AND provisioning_status = 'ready' AND write_status = 'ready' AND spreadsheet_id IS NOT NULL RETURNING spreadsheet_id, encrypted_refresh_token", [subject]);

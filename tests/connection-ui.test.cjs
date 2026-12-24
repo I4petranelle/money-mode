@@ -24,7 +24,7 @@ function loadApp(fetch) {
   const wrappedFetch = async (url, options) => {
     const response = await fetch(url, options);
     if (!response.ok || !response.json || !['/api/auth/session', '/api/records'].includes(url)) return response;
-    return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: '2026-12-09-v1' } : { privacyRequired: false }), ...await response.json() }) };
+    return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: '2026-12-23-v1' } : { privacyRequired: false }), ...await response.json() }) };
   };
   const context = vm.createContext({ document, sessionStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
   vm.runInContext(script, context);

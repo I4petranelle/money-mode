@@ -24,3 +24,19 @@ test('connection metadata stores the encrypted token without financial records',
   await store.saveConnection('subject', token);
   assert.deepEqual(calls[0][1], ['subject', JSON.stringify(token)]);
 });
+
+test('successful session creation updates only login time and count on the account', async () => {
+  const calls = [];
+  const store = createConnectionStore({ query: async (...args) => { calls.push(args); return { rowCount: 1, rows: [{ google_subject: 'subject' }] }; } });
+  const expiresAt = new Date('2026-12-23T18:00:00.000Z');
+  await store.createSession('session-hash', 'subject', expiresAt);
+  assert.match(calls[0][0], /^WITH created_session AS/);
+  assert.match(calls[0][0], /INSERT INTO user_sessions/);
+  assert.match(calls[0][0], /last_login_at = NOW\(\), login_count = login_count \+ 1/);
+  assert.deepEqual(calls[0][1], ['session-hash', 'subject', expiresAt, false]);
+});
+
+test('login tracking failure is reported instead of silently losing the audit count', async () => {
+  const store = createConnectionStore({ query: async () => ({ rowCount: 0, rows: [] }) });
+  await assert.rejects(store.createSession('session-hash', 'subject', new Date()), /Login could not be recorded/);
+});

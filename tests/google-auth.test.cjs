@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createGoogleAuth, DRIVE_FILE_SCOPE } = require('../server/google-auth.cjs');
 
-function setup() {
+function setup(adminEmails = new Set()) {
   let pending;
   let options;
   let saved;
@@ -38,7 +38,7 @@ function setup() {
   const originalCreateAttempt = store.createAttempt;
   store.createAttempt = async attempt => { verifiedNonce = attempt.nonce; await originalCreateAttempt(attempt); };
   const cipher = { encrypt: (token, subject) => ({ token: 'encrypted', subject }) };
-  return { auth: createGoogleAuth({ client, clientId: 'client-id', store, cipher }), client, getOptions: () => options, getSaved: () => saved, getSession: () => session };
+  return { auth: createGoogleAuth({ client, clientId: 'client-id', store, cipher, adminEmails }), client, getOptions: () => options, getSaved: () => saved, getSession: () => session };
 }
 
 test('Google sign-in uses PKCE, a nonce, narrow scope and a browser-bound single-use state', async () => {
@@ -70,4 +70,14 @@ test('sign-in fails when the verified ID token has the wrong nonce', async () =>
   const start = await fixture.auth.start();
   await assert.rejects(fixture.auth.complete({ state: fixture.getOptions().state, browserToken: start.browserToken, code: 'code' }), /identity/);
   assert.equal(fixture.getSaved(), undefined);
+});
+
+test('admin role is assigned only to a verified allowlisted Google email', async () => {
+  const fixture = setup(new Set(['owner@example.com']));
+  fixture.client.verifyIdToken = async () => ({ getPayload: () => ({ sub: 'google-subject', nonce: fixture.pendingNonce, email: 'OWNER@example.com', email_verified: true }) });
+  const start = await fixture.auth.start();
+  const pendingNonce = fixture.getOptions().nonce;
+  fixture.client.verifyIdToken = async () => ({ getPayload: () => ({ sub: 'google-subject', nonce: pendingNonce, email: 'OWNER@example.com', email_verified: true }) });
+  await fixture.auth.complete({ state: fixture.getOptions().state, browserToken: start.browserToken, code: 'code' });
+  assert.equal(fixture.getSession()[3], true);
 });

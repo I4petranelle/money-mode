@@ -41,7 +41,8 @@ function getRuntime() {
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
   const store = createConnectionStore(pool);
   const client = new OAuth2Client(clientId, clientSecret, `${origin}/api/auth/callback`);
-  const auth = createGoogleAuth({ client, clientId, store, cipher });
+  const adminEmails = new Set((process.env.MONEY_MODE_ADMIN_EMAILS || '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
+  const auth = createGoogleAuth({ client, clientId, store, cipher, adminEmails });
   const makeSheets = refreshToken => {
     const userClient = new OAuth2Client(clientId, clientSecret);
     userClient.setCredentials({ refresh_token: refreshToken });
@@ -65,7 +66,7 @@ function getRuntime() {
     const token = cipher.decrypt(connection.encrypted_refresh_token, subject);
     return readSpreadsheet(makeSheets(token), connection.spreadsheet_id);
   };
-  runtime = { auth, provision, readRecords, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, origin };
+  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, origin };
   return runtime;
 }
 

@@ -1,6 +1,7 @@
 {
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/admin", "destination": "/admin.html" },
     { "source": "/app", "destination": "/money-mode.html" },
     { "source": "/privacy", "destination": "/money-mode.html?privacy=1" },
     { "source": "/terms", "destination": "/terms.html" }
