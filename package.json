@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node scripts/build.cjs",
+    "build": "node scripts/vercel-build.cjs",
     "test": "node --test"
   },
   "dependencies": {

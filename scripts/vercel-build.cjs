@@ -1,0 +1,20 @@
+const { spawnSync } = require('node:child_process');
+const { join } = require('node:path');
+
+const root = join(__dirname, '..');
+
+if (process.env.VERCEL_ENV === 'preview') {
+  const migration = spawnSync(
+    process.execPath,
+    [join(__dirname, 'apply-preview-schema.cjs'), '--preview'],
+    { cwd: root, env: process.env, stdio: 'inherit' }
+  );
+
+  if (migration.error) {
+    process.stderr.write('Preview schema migration could not start.\n');
+    process.exit(1);
+  }
+  if (migration.status !== 0) process.exit(migration.status || 1);
+}
+
+require('./build.cjs');
