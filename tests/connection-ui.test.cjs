@@ -114,7 +114,8 @@ test('completed profiles open their own dashboard without demo balances', async 
   assert.match(fixture.dashboard.innerHTML, /No income recorded this month/);
   assert.ok(fixture.dashboard.innerHTML.indexOf('Recent activity') < fixture.dashboard.innerHTML.indexOf('Income vs. expenses'));
   assert.doesNotMatch(fixture.dashboard.innerHTML, /36,800|5,550|Alex/);
-  assert.match(fixture.dashboard.innerHTML, /Loan payments and money owed are still in development/);
+  assert.match(fixture.dashboard.innerHTML, /Add savings balance/);
+  assert.match(fixture.dashboard.innerHTML, /Add current loan/);
 });
 
 test('production account hides the development banner but retains unconfirmed save warnings', () => {
