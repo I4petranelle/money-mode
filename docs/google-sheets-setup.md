@@ -44,16 +44,17 @@ authorized database administrator. The schema contains connection metadata,
 encrypted refresh tokens, short-lived OAuth attempts and sessions; it must not
 contain financial records.
 
-For the Vercel Preview database, pull Preview variables to the ignored
-`.env.preview.local` file, then run
+Vercel builds apply the schema before serving the deployment: Preview uses only
+`MONEY_MODE_DATABASE_URL`, and Production uses only `DATABASE_URL`. Each script
+checks `VERCEL_ENV` and an explicit environment flag. A failed migration stops
+that deployment before the new app is built. For local Preview troubleshooting,
+pull Preview variables to the ignored `.env.preview.local` file, then run
 `node --env-file=.env.preview.local scripts/apply-preview-schema.cjs --preview`.
-The script requires an explicit Preview flag and uses only
-`MONEY_MODE_DATABASE_URL`. Apply production schema changes through your
-authorized production database administrator workflow.
+Do not pull or expose the Production database secret locally.
 
 The connection record also stores the timestamp and running count of successful
 sign-ins. It does not store an email address or name, and it does not retain a
-per-login event history. Apply `server/schema.sql` before deploying this change;
+per-login event history. Apply the schema before serving this change;
 existing connections start at zero and are counted on their next successful
 sign-in. The privacy notice version was updated, so existing users will be asked
 to acknowledge it again before viewing or changing financial records. Deleting

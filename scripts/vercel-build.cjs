@@ -17,4 +17,18 @@ if (process.env.VERCEL_ENV === 'preview') {
   if (migration.status !== 0) process.exit(migration.status || 1);
 }
 
+if (process.env.VERCEL_ENV === 'production') {
+  const migration = spawnSync(
+    process.execPath,
+    [join(__dirname, 'apply-production-schema.cjs'), '--production'],
+    { cwd: root, env: process.env, stdio: 'inherit' }
+  );
+
+  if (migration.error) {
+    process.stderr.write('Production schema migration could not start.\n');
+    process.exit(1);
+  }
+  if (migration.status !== 0) process.exit(migration.status || 1);
+}
+
 require('./build.cjs');
