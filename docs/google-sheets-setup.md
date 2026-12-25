@@ -41,8 +41,10 @@ Provision separate managed PostgreSQL instances for staging and production.
 Check the provider's cost, region, access controls, retention and backup settings
 before provisioning. Apply `server/schema.sql` to each instance using an
 authorized database administrator. The schema contains connection metadata,
-encrypted refresh tokens, short-lived OAuth attempts and sessions; it must not
-contain financial records.
+encrypted refresh tokens, short-lived OAuth attempts and sessions. User-specific
+financial records stay in Google Sheets. A separate shared trip budget is stored
+in Neon for the public trip page; it is group-planning data, not an account's
+personal budget.
 
 Vercel builds apply the schema before serving the deployment: Preview uses only
 `MONEY_MODE_DATABASE_URL`, and Production uses only `DATABASE_URL`. Each script
@@ -66,6 +68,14 @@ variable. Add only trusted admin addresses, comma-separated, separately for
 Preview and Production. Admin access is set on sign-in, so an admin must sign
 out and sign in again after the allowlist changes. If the variable is empty,
 all accounts are denied admin access.
+
+The public `/trip-budget` page shows the Florida and Royal Caribbean 2027 group
+estimate without requiring an InBalance account. Admins signed in with an
+allowlisted Google account can change the traveler count, exchange rate,
+contingency, and budget items from that page. The initial estimate is seeded
+once from the supplied trip plan; future deployments do not restore items that
+an admin deletes. Signed-in account dashboards link to this page and show a
+countdown to the March 24, 2027 Miami flight.
 
 To review aggregate sign-ins from a restricted database console:
 

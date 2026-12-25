@@ -1,0 +1,66 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const defaults = require('../server/trip-budget-defaults.cjs');
+const { createTripBudgetHandler } = require('../server/http-trip-budget.cjs');
+
+function response() {
+  return {
+    headers: {},
+    statusCode: 200,
+    setHeader(name, value) { this.headers[name] = value; return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; }
+  };
+}
+
+function fixture(session) {
+  let saved = null;
+  const budget = { settings: defaults.settings, items: defaults.items };
+  const handler = createTripBudgetHandler({
+    auth: { async getSession() { return session; } },
+    tripBudgetStore: {
+      async getTripBudget() { return budget; },
+      async replaceTripBudget(update) { saved = update; return { settings: { ...defaults.settings, ...update }, items: update.items }; }
+    },
+    origin: 'https://staging.example'
+  });
+  return { handler, saved: () => saved };
+}
+
+test('trip budget is public to read and advertises admin editing only to an admin session', async () => {
+  const guest = fixture(null), guestResponse = response();
+  await guest.handler({ method: 'GET', headers: {} }, guestResponse);
+  assert.equal(guestResponse.statusCode, 200);
+  assert.equal(guestResponse.body.canEdit, false);
+  assert.equal(guestResponse.body.summary.groupTotalCents, 371287);
+
+  const admin = fixture({ is_admin: true }), adminResponse = response();
+  await admin.handler({ method: 'GET', headers: {} }, adminResponse);
+  assert.equal(adminResponse.body.canEdit, true);
+});
+
+test('trip budget edits require same-origin admin session', async () => {
+  const guest = fixture(null), denied = response();
+  await guest.handler({ method: 'PUT', headers: { origin: 'https://staging.example' }, body: {} }, denied);
+  assert.equal(denied.statusCode, 401);
+  assert.equal(guest.saved(), null);
+
+  const admin = fixture({ is_admin: true }), wrongOrigin = response();
+  await admin.handler({ method: 'PUT', headers: { origin: 'https://other.example' }, body: {} }, wrongOrigin);
+  assert.equal(wrongOrigin.statusCode, 403);
+  assert.equal(admin.saved(), null);
+});
+
+test('admin can save traveler count and an added item', async () => {
+  const admin = fixture({ is_admin: true }), result = response();
+  const update = {
+    travelerCount: 4,
+    exchangeRate: 6.8,
+    contingencyPercent: 10,
+    items: [{ id: 'extra-bag', category: 'Flights', name: 'Extra bag', date: 'Mar 24', amountCents: 6000, basis: 'group', included: true, note: '' }]
+  };
+  await admin.handler({ method: 'PUT', headers: { origin: 'https://staging.example' }, body: update }, result);
+  assert.equal(result.statusCode, 200);
+  assert.equal(admin.saved().travelerCount, 4);
+  assert.equal(result.body.items[0].id, 'extra-bag');
+});

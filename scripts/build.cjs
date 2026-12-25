@@ -9,3 +9,4 @@ writeFileSync(join(root, 'public', 'money-mode.html'), html.replace('data-deploy
 copyFileSync(join(root, 'assets', 'money-mode-icon.png'), join(root, 'public', 'money-mode-icon.png'));
 copyFileSync(join(root, 'assets', 'inbalance-icon.svg'), join(root, 'public', 'inbalance-icon.svg'));
 copyFileSync(join(root, 'admin.html'), join(root, 'public', 'admin.html'));
+copyFileSync(join(root, 'trip-budget.html'), join(root, 'public', 'trip-budget.html'));

@@ -35,3 +35,36 @@ ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEF
 
 CREATE INDEX IF NOT EXISTS oauth_attempts_expiry ON oauth_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS trip_budget_settings (
+  trip_id TEXT PRIMARY KEY,
+  trip_name TEXT NOT NULL,
+  start_date DATE NOT NULL,
+  flight_date DATE NOT NULL,
+  flight_time TEXT NOT NULL,
+  cruise_name TEXT NOT NULL,
+  cruise_start DATE NOT NULL,
+  cruise_end DATE NOT NULL,
+  traveler_count INTEGER NOT NULL CHECK (traveler_count BETWEEN 1 AND 25),
+  exchange_rate NUMERIC(12, 4) NOT NULL CHECK (exchange_rate > 0),
+  contingency_percent NUMERIC(5, 2) NOT NULL DEFAULT 10 CHECK (contingency_percent BETWEEN 0 AND 50),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS trip_budget_items (
+  item_id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trip_budget_settings(trip_id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  item_name TEXT NOT NULL,
+  date_label TEXT NOT NULL DEFAULT '',
+  amount_cents BIGINT NOT NULL DEFAULT 0 CHECK (amount_cents BETWEEN 0 AND 999999999),
+  amount_basis TEXT NOT NULL CHECK (amount_basis IN ('group', 'per_person')),
+  included BOOLEAN NOT NULL DEFAULT TRUE,
+  note TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS trip_budget_seed_state (
+  seed_key TEXT PRIMARY KEY,
+  seeded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

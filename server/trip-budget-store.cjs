@@ -1,0 +1,74 @@
+const TRIP_ID = 'florida-royal-caribbean-2027';
+
+function mapSettings(row) {
+  return {
+    tripId: row.trip_id,
+    tripName: row.trip_name,
+    startDate: String(row.start_date).slice(0, 10),
+    flightDate: String(row.flight_date).slice(0, 10),
+    flightTime: row.flight_time,
+    cruiseName: row.cruise_name,
+    cruiseStart: String(row.cruise_start).slice(0, 10),
+    cruiseEnd: String(row.cruise_end).slice(0, 10),
+    travelerCount: Number(row.traveler_count),
+    exchangeRate: Number(row.exchange_rate),
+    contingencyPercent: Number(row.contingency_percent)
+  };
+}
+
+function mapItem(row) {
+  return {
+    id: row.item_id,
+    category: row.category,
+    name: row.item_name,
+    date: row.date_label,
+    amountCents: Number(row.amount_cents),
+    basis: row.amount_basis,
+    included: row.included,
+    note: row.note
+  };
+}
+
+function createTripBudgetStore(pool) {
+  async function getTripBudget() {
+    const settings = await pool.query('SELECT * FROM trip_budget_settings WHERE trip_id = $1', [TRIP_ID]);
+    if (!settings.rows.length) throw new Error('Trip budget is not initialized');
+    const items = await pool.query('SELECT * FROM trip_budget_items WHERE trip_id = $1 ORDER BY sort_order, item_id', [TRIP_ID]);
+    return { settings: mapSettings(settings.rows[0]), items: items.rows.map(mapItem) };
+  }
+
+  async function replaceTripBudget({ travelerCount, exchangeRate, contingencyPercent, items }) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        `UPDATE trip_budget_settings
+         SET traveler_count = $2, exchange_rate = $3, contingency_percent = $4, updated_at = NOW()
+         WHERE trip_id = $1 RETURNING trip_id`,
+        [TRIP_ID, travelerCount, exchangeRate, contingencyPercent]
+      );
+      if (updated.rowCount !== 1) throw new Error('Trip budget is not initialized');
+      await client.query('DELETE FROM trip_budget_items WHERE trip_id = $1', [TRIP_ID]);
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index];
+        await client.query(
+          `INSERT INTO trip_budget_items
+            (item_id, trip_id, category, item_name, date_label, amount_cents, amount_basis, included, note, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [item.id, TRIP_ID, item.category, item.name, item.date, item.amountCents, item.basis, item.included, item.note, index]
+        );
+      }
+      await client.query('COMMIT');
+      return getTripBudget();
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  return { getTripBudget, replaceTripBudget };
+}
+
+module.exports = { createTripBudgetStore, TRIP_ID };
