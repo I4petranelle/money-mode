@@ -15,7 +15,10 @@ function createTripBudgetHandler({ auth, tripBudgetStore, origin }) {
     if (req.method === 'GET') {
       try {
         const budget = await tripBudgetStore.getTripBudget();
-        const session = await auth.getSession(readCookie(req.headers.cookie, SESSION_COOKIE));
+        // Viewing is public. Session lookup only controls whether edit controls appear,
+        // so an auth lookup failure must never prevent someone from reading the budget.
+        let session = null;
+        try { session = await auth.getSession(readCookie(req.headers.cookie, SESSION_COOKIE)); } catch {}
         return res.status(200).json({ ...budget, summary: summarizeTripBudget(budget.settings, budget.items), canEdit: Boolean(session && session.is_admin === true) });
       } catch {
         return res.status(503).json({ error: 'Trip budget is temporarily unavailable.' });

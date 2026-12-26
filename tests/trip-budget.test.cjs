@@ -5,11 +5,15 @@ const { summarizeTripBudget, validateTripBudget } = require('../server/trip-budg
 
 test('initial trip estimate matches the supplied total and contingency', () => {
   const summary = summarizeTripBudget(defaults.settings, defaults.items);
-  assert.equal(summary.groupTotalCents, 371287);
-  assert.equal(summary.perPersonCents, 123762);
-  assert.equal(summary.contingencyCents, 37129);
-  assert.equal(summary.targetGroupCents, 408416);
-  assert.equal(summary.targetPerPersonCents, 136139);
+  assert.equal(summary.groupTotalCents, 510900);
+  assert.equal(summary.perPersonCents, 170300);
+  assert.equal(summary.sharedGroupCents, 468400);
+  assert.equal(summary.sharedPerPersonCents, 156133);
+  assert.equal(summary.individualGroupCents, 42500);
+  assert.equal(summary.individualPerPersonCents, 14167);
+  assert.equal(summary.contingencyCents, 102180);
+  assert.equal(summary.targetGroupCents, 613080);
+  assert.equal(summary.targetPerPersonCents, 204360);
 });
 
 test('trip totals use traveler count for per-person items and exclude TBD items', () => {

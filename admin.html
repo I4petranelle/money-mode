@@ -7,11 +7,12 @@
 <title>Sign-in activity | InBalance Admin</title>
 <style>
 :root{font-family:Arial,sans-serif;color:#172b3a;background:#f7f9fb}*{box-sizing:border-box}body{margin:0}.wrap{max-width:940px;margin:36px auto;padding:0 20px}.head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}h1{font-size:26px;margin:0}a{color:#0757b8}.card{background:white;border:1px solid #e5eaf0;border-radius:14px;padding:20px;box-shadow:0 4px 18px #172b3a0b}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}.label{font-size:12px;color:#687887;text-transform:uppercase;letter-spacing:.05em}.value{font-size:27px;font-weight:700;margin-top:8px}.muted{color:#687887;line-height:1.55}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #edf0f3}th{font-size:12px;color:#687887;text-transform:uppercase}td{font-size:14px}.status{margin-top:18px}.note{font-size:12px;color:#687887;margin-top:14px}@media(max-width:650px){.stats{grid-template-columns:1fr}.head{align-items:flex-start;flex-direction:column}}
+ .traveler-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:14px}.traveler-form label{display:grid;gap:5px;font-size:13px;color:#687887;flex:1 1 260px}.traveler-form input{min-height:40px;border:1px solid #d4dee8;border-radius:9px;padding:8px 10px;font:inherit}.traveler-form button,.traveler-remove{border:0;border-radius:9px;background:#0757b8;color:#fff;padding:10px 14px;font:inherit;cursor:pointer}.traveler-list{list-style:none;padding:0;margin:10px 0 0}.traveler-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #edf0f3}.traveler-remove{background:#fff;color:#0757b8;border:1px solid #d5e0ea;padding:6px 10px;font-size:13px}.form-status{font-size:13px;color:#687887;margin-top:10px}
 </style>
 </head>
 <body><main class="wrap">
   <header class="head"><h1>Sign-in activity</h1><a href="/app">Back to InBalance</a></header>
-  <p class="muted">Login totals and pseudonymous account references. No names or email addresses are shown.</p>
+  <p class="muted">Sign-in activity uses pseudonymous references. The trip traveler list is for planning only and does not restrict budget viewing.</p>
   <div id="status" class="status muted" role="status">Loading sign-in activity…</div>
   <section id="report" hidden>
     <div class="stats">
@@ -19,6 +20,7 @@
       <article class="card"><div class="label">Signed in within 24 hours</div><div class="value" id="active">—</div></article>
       <article class="card"><div class="label">Sign-ins for existing accounts</div><div class="value" id="signins">—</div></article>
     </div>
+    <section class="card" style="margin-bottom:16px"><h2>Trip traveler list</h2><p class="muted">Organizer roster only. Anyone with the trip budget link can view it.</p><form id="travelerForm" class="traveler-form"><label for="travelerEmail">Traveler email<input id="travelerEmail" type="email" autocomplete="off" required maxlength="254" placeholder="traveler@example.com"></label><button type="submit">Add traveler</button></form><p id="travelerStatus" class="form-status" role="status"></p><ul id="travelerList" class="traveler-list"></ul></section>
     <section class="card"><h2>Account activity</h2><div class="table-wrap"><table><thead><tr><th>Account reference</th><th>Last successful sign-in</th><th>Sign-in count</th></tr></thead><tbody id="accounts"></tbody></table></div><p class="note">Account references are stable pseudonyms. Deleting an InBalance account also removes its login statistics. The list shows up to 200 most recently active accounts.</p></section>
   </section>
 </main>
@@ -37,8 +39,13 @@ async function load(){
     document.getElementById('signins').textContent=count(body.summary.sign_ins_for_existing_accounts);
     const rows=document.getElementById('accounts');
     body.accounts.forEach(account=>{const row=document.createElement('tr');for(const value of [account.accountReference,account.lastLoginAt?new Date(account.lastLoginAt).toLocaleString():'—',count(account.loginCount)]){const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell)}rows.appendChild(row)});
+    renderTravelers(body.travelers||[]);
+    document.getElementById('travelerForm').addEventListener('submit',addTraveler);
     document.getElementById('report').hidden=false;statusNode.textContent='';
   }catch{statusNode.textContent='Sign-in activity is temporarily unavailable.'}
 }
+function renderTravelers(travelers){const list=document.getElementById('travelerList');list.replaceChildren();if(!travelers.length){const empty=document.createElement('li');empty.textContent='No travelers added yet.';list.appendChild(empty);return}travelers.forEach(traveler=>{const row=document.createElement('li'),email=document.createElement('span'),button=document.createElement('button');email.textContent=traveler.email;button.type='button';button.className='traveler-remove';button.textContent='Remove';button.addEventListener('click',()=>updateTraveler('DELETE',traveler.email));row.append(email,button);list.appendChild(row)})}
+async function addTraveler(event){event.preventDefault();const input=document.getElementById('travelerEmail'),email=input.value.trim(),status=document.getElementById('travelerStatus');await updateTraveler('POST',email);if(status.dataset.ok==='true')input.value=''}
+async function updateTraveler(method,email){const status=document.getElementById('travelerStatus');status.textContent=method==='POST'?'Adding traveler…':'Removing traveler…';status.dataset.ok='false';try{const response=await fetch('/api/admin',{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})}),body=await response.json();if(!response.ok)throw new Error(body.error||'Could not update traveler list.');renderTravelers(body.travelers||[]);status.textContent='Traveler list updated.';status.dataset.ok='true'}catch(error){status.textContent=error.message||'Could not update traveler list.'}}
 load();
 </script></body></html>

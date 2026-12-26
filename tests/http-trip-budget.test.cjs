@@ -13,26 +13,31 @@ function response() {
   };
 }
 
-function fixture(session) {
+function fixture(session, authError = false) {
   let saved = null;
   const budget = { settings: defaults.settings, items: defaults.items };
   const handler = createTripBudgetHandler({
-    auth: { async getSession() { return session; } },
+    auth: { async getSession() { if (authError) throw new Error('Auth unavailable'); return session; } },
     tripBudgetStore: {
       async getTripBudget() { return budget; },
-      async replaceTripBudget(update) { saved = update; return { settings: { ...defaults.settings, ...update }, items: update.items }; }
+      async replaceTripBudget(update) { saved = update; return { settings: { ...defaults.settings, ...update }, items: update.items }; },
     },
     origin: 'https://staging.example'
   });
   return { handler, saved: () => saved };
 }
 
-test('trip budget is public to read and advertises admin editing only to an admin session', async () => {
+test('trip budget is publicly viewable while editing remains admin-only', async () => {
   const guest = fixture(null), guestResponse = response();
   await guest.handler({ method: 'GET', headers: {} }, guestResponse);
   assert.equal(guestResponse.statusCode, 200);
   assert.equal(guestResponse.body.canEdit, false);
-  assert.equal(guestResponse.body.summary.groupTotalCents, 371287);
+  assert.equal(guestResponse.body.summary.groupTotalCents, 510900);
+
+  const authUnavailable = fixture(null, true), publicResponse = response();
+  await authUnavailable.handler({ method: 'GET', headers: {} }, publicResponse);
+  assert.equal(publicResponse.statusCode, 200);
+  assert.equal(publicResponse.body.canEdit, false);
 
   const admin = fixture({ is_admin: true }), adminResponse = response();
   await admin.handler({ method: 'GET', headers: {} }, adminResponse);

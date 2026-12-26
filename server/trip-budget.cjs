@@ -15,6 +15,7 @@ function validateTripBudget(value) {
     if (typeof item.date !== 'string' || item.date.length > 40) return null;
     if (!Number.isSafeInteger(item.amountCents) || item.amountCents < 0 || item.amountCents > 999999999) return null;
     if (item.basis !== 'group' && item.basis !== 'per_person') return null;
+    if (item.scope !== undefined && item.scope !== 'shared' && item.scope !== 'individual') return null;
     if (typeof item.included !== 'boolean' || typeof item.note !== 'string' || item.note.length > 500) return null;
     ids.add(item.id);
     normalized.push({
@@ -24,6 +25,7 @@ function validateTripBudget(value) {
       date: item.date.trim(),
       amountCents: item.amountCents,
       basis: item.basis,
+      scope: item.scope || 'shared',
       included: item.included,
       note: item.note.trim()
     });
@@ -37,15 +39,23 @@ function validateTripBudget(value) {
 }
 
 function summarizeTripBudget(settings, items) {
-  const groupTotalCents = items.reduce((sum, item) => {
+  const totalFor = scope => items.reduce((sum, item) => {
     if (!item.included) return sum;
+    if ((item.scope || 'shared') !== scope) return sum;
     return sum + item.amountCents * (item.basis === 'per_person' ? settings.travelerCount : 1);
   }, 0);
+  const sharedGroupCents = totalFor('shared');
+  const individualGroupCents = totalFor('individual');
+  const groupTotalCents = sharedGroupCents + individualGroupCents;
   const contingencyCents = Math.round(groupTotalCents * settings.contingencyPercent / 100);
   const targetGroupCents = groupTotalCents + contingencyCents;
   return {
     groupTotalCents,
     perPersonCents: Math.round(groupTotalCents / settings.travelerCount),
+    sharedGroupCents,
+    sharedPerPersonCents: Math.round(sharedGroupCents / settings.travelerCount),
+    individualGroupCents,
+    individualPerPersonCents: Math.round(individualGroupCents / settings.travelerCount),
     contingencyCents,
     targetGroupCents,
     targetPerPersonCents: Math.round(targetGroupCents / settings.travelerCount)

@@ -59,9 +59,18 @@ CREATE TABLE IF NOT EXISTS trip_budget_items (
   date_label TEXT NOT NULL DEFAULT '',
   amount_cents BIGINT NOT NULL DEFAULT 0 CHECK (amount_cents BETWEEN 0 AND 999999999),
   amount_basis TEXT NOT NULL CHECK (amount_basis IN ('group', 'per_person')),
+  cost_scope TEXT NOT NULL DEFAULT 'shared' CHECK (cost_scope IN ('shared', 'individual')),
   included BOOLEAN NOT NULL DEFAULT TRUE,
   note TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+ALTER TABLE trip_budget_items ADD COLUMN IF NOT EXISTS cost_scope TEXT NOT NULL DEFAULT 'shared'
+  CHECK (cost_scope IN ('shared', 'individual'));
+
+CREATE TABLE IF NOT EXISTS trip_budget_travelers (
+  email TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS trip_budget_seed_state (

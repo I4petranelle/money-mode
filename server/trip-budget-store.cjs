@@ -24,6 +24,7 @@ function mapItem(row) {
     date: row.date_label,
     amountCents: Number(row.amount_cents),
     basis: row.amount_basis,
+    scope: row.cost_scope || 'shared',
     included: row.included,
     note: row.note
   };
@@ -53,9 +54,9 @@ function createTripBudgetStore(pool) {
         const item = items[index];
         await client.query(
           `INSERT INTO trip_budget_items
-            (item_id, trip_id, category, item_name, date_label, amount_cents, amount_basis, included, note, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [item.id, TRIP_ID, item.category, item.name, item.date, item.amountCents, item.basis, item.included, item.note, index]
+            (item_id, trip_id, category, item_name, date_label, amount_cents, amount_basis, cost_scope, included, note, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [item.id, TRIP_ID, item.category, item.name, item.date, item.amountCents, item.basis, item.scope, item.included, item.note, index]
         );
       }
       await client.query('COMMIT');
@@ -68,7 +69,28 @@ function createTripBudgetStore(pool) {
     }
   }
 
-  return { getTripBudget, replaceTripBudget };
+  async function listTravelers() {
+    const result = await pool.query('SELECT email, created_at FROM trip_budget_travelers ORDER BY email');
+    return result.rows;
+  }
+
+  async function addTraveler(email) {
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const result = await pool.query(
+      'INSERT INTO trip_budget_travelers (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING email, created_at',
+      [normalizedEmail]
+    );
+    if (result.rows[0]) return result.rows[0];
+    const existing = await pool.query('SELECT email, created_at FROM trip_budget_travelers WHERE email = $1', [normalizedEmail]);
+    return existing.rows[0] || null;
+  }
+
+  async function removeTraveler(email) {
+    const result = await pool.query('DELETE FROM trip_budget_travelers WHERE email = $1', [String(email).trim().toLowerCase()]);
+    return result.rowCount > 0;
+  }
+
+  return { getTripBudget, replaceTripBudget, listTravelers, addTraveler, removeTraveler };
 }
 
 module.exports = { createTripBudgetStore, TRIP_ID };
