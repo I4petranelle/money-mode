@@ -786,6 +786,12 @@ test('admin navigation appears only for an authenticated admin session', async (
   assert.doesNotMatch(fixture.accountNav.innerHTML, /class="account-admin"/);
 });
 
+test('account navigation links to the terms of use', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  fixture.context.setAccountNavigation('home');
+  assert.match(fixture.accountNav.innerHTML, /href="\/terms">Terms of Use<\/a>/);
+});
+
 test('invalid account totals show an error instead of an incomplete page', () => {
   const fixture = loadApp(async () => { throw new Error('unexpected'); });
   prepareTransactionForm(fixture);

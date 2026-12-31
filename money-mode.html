@@ -577,7 +577,7 @@ html[data-deployment="production"] .testing-notice{display:none}
     <div class="connection-status"><span class="connection-loader" id="connectionLoader" aria-hidden="true"></span><p class="account-status muted" id="googleConnectionStatus" role="status">Checking connection...</p></div>
     <div id="googleConnectionActions"></div>
     <p class="fineprint testing-notice">InBalance is preparing for launch. <a href="mailto:info@gopetranelle.com">Contact us</a> with questions.</p>
-    <p class="fineprint"><a href="?privacy=1">Privacy notice</a> · <a href="/terms">Terms of Service</a></p>
+    <p class="fineprint"><a href="?privacy=1">Privacy notice</a> · <a href="/terms">Terms of Use</a></p>
     <div class="account-demo"><a href="?demo=1">Explore the demo</a><p class="fineprint">Fictional data. Changes aren't saved or linked to your account.</p></div>
   </main>
   <main class="privacy-page hide" id="privacyView"></main>
@@ -972,7 +972,7 @@ function mobileNavItems(){
 function setAccountNavigation(active){
   var nav=document.getElementById("accountNav"),mobile=document.getElementById("accountMobileNav"),toggle=document.getElementById("accountMenuToggle");
   if(nav){
-    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+(accountIsAdmin?'<a class="account-admin" href="/admin" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">Admin</a>':'')+'<a class="account-policy" href="?privacy=1">Privacy notice</a>';
+    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+(accountIsAdmin?'<a class="account-admin" href="/admin" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">Admin</a>':'')+'<a class="account-policy" href="?privacy=1">Privacy notice</a><a class="account-policy" href="/terms">Terms of Use</a>';
     nav.classList.remove("hide");
   }
   if(mobile){

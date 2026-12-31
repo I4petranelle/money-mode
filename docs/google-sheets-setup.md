@@ -27,7 +27,7 @@ financial data until the release checks below have passed.
 
 The public homepage is `https://money-mode-five.vercel.app`; the app is at
 `https://money-mode-five.vercel.app/app`, the privacy notice is at
-`https://money-mode-five.vercel.app/privacy`, and Terms of Service are at
+`https://money-mode-five.vercel.app/privacy`, and Terms of Use are at
 `https://money-mode-five.vercel.app/terms`. The Vercel URL is
 suitable for hosting and testing. Google OAuth brand verification requires
 ownership verification of authorized domains. The `vercel.app` domain is shared
