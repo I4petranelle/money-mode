@@ -34,8 +34,10 @@ function dependencies(overrides = {}) {
     statementImport: {
       createReview: async input => { calls.push(['createReview', input]); return { token: { ciphertext: 'encrypted' }, review: { transactions: [] } }; },
       review: input => { calls.push(['review', input]); return { transactions: [] }; },
+      prepare: async input => { calls.push(['prepare', input]); return { ready: true }; },
       approve: async input => { calls.push(['approve', input]); return { saved: 1, skipped: 0, excluded: 0, warnings: 0, savedIds: ['id'] }; }
     },
+    recoverImport: async subject => { calls.push(['recover', subject]); return { status: 'none' }; },
     ...overrides
   };
 }
@@ -120,8 +122,8 @@ test('review accepts valid bounded payloads larger than one mebibyte', async () 
 test('dynamic import routes accept bounded raw JSON and reject unknown actions', async () => {
   const deps = dependencies();
   const handler = createStatementImportHandler(deps);
-  for (const action of ['review', 'approve']) {
-    const req = request(Buffer.from(JSON.stringify({ token: { ciphertext: 'encrypted' }, edits: [], ...(action === 'approve' ? { confirmation: true } : {}) })));
+  for (const action of ['review', 'prepare', 'approve']) {
+    const req = request(Buffer.from(JSON.stringify({ token: { ciphertext: 'encrypted' }, edits: [], ...(action !== 'review' ? { confirmation: true } : {}) })));
     req.query = { action };
     const res = response();
     await handler(req, res);
@@ -143,6 +145,24 @@ test('dynamic import routes accept bounded raw JSON and reject unknown actions',
   const unknownResponse = response();
   await handler(unknown, unknownResponse);
   assert.equal(unknownResponse.statusCode, 404);
+});
+
+test('import recovery requires an authenticated same-origin session', async () => {
+  const deps = dependencies(), handler = createStatementImportHandler(deps);
+  const req = request({}); req.query = { action: 'recover' };
+  const res = response();
+  await handler(req, res);
+  assert.equal(res.body.status, 'none');
+  assert.equal(res.headers['Cache-Control'], 'no-store');
+  const anonymous = request({}, { cookie: '' }); anonymous.query = { action: 'recover' };
+  const denied = response();
+  await handler(anonymous, denied);
+  assert.equal(denied.statusCode, 401);
+  const crossOrigin = request({}, { origin: 'https://other.example' }); crossOrigin.query = { action: 'recover' };
+  const forbidden = response();
+  await handler(crossOrigin, forbidden);
+  assert.equal(forbidden.statusCode, 403);
+  assert.deepEqual(deps.calls.filter(call => call[0] === 'recover'), [['recover', 'user-one']]);
 });
 
 test('statement import endpoint errors do not reveal statement or provider details', async () => {

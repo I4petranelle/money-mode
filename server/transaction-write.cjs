@@ -60,6 +60,82 @@ function createTransactionWriter({ store, cipher, makeSheets }) {
   };
 }
 
+const IMPORT_CHUNK_SIZE = 100;
+const MAX_IMPORT_REQUEST_BYTES = 1800000;
+
+function createImportTransactionWriter({ store, cipher, makeSheets }) {
+  return async function writeImportTransactions(subject, importId, inputs, profileCurrency) {
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > 500 || new Set(inputs.map(input => input.requestId)).size !== inputs.length) throw new TransactionInputError('Invalid import transactions');
+    inputs.forEach(input => prepareTransaction(input, profileCurrency));
+    const connection = await store.getPreparedImportWrite(subject, importId, inputs.map(input => input.requestId));
+    if (!connection) throw new TransactionConflictError('Spreadsheet is busy or unavailable');
+    let writing = false;
+    try {
+      const sheets = makeSheets(cipher.decrypt(connection.encrypted_refresh_token, subject));
+      const existing = await readSpreadsheet(sheets, connection.spreadsheet_id);
+      if (existing.Profile.length !== 1 || existing.Profile[0].currency !== profileCurrency) throw new TransactionConflictError('Profile currency changed');
+      const records = inputs.map(input => prepareTransaction(input, profileCurrency));
+      const fields = ['type', 'category', 'amountMinor', 'currency', 'description', 'date', 'relatedId'];
+      const remaining = records.filter(record => {
+        if (existing.TransactionEvents.some(event => event.id === record.id || event.relatedId.slice(0, event.relatedId.lastIndexOf(':')) === record.id)) throw new TransactionConflictError('Transaction ID already used');
+        const previous = existing.Transactions.find(transaction => transaction.id === record.id);
+        if (previous && !fields.every(field => (previous[field] || null) === (record[field] || null))) throw new TransactionConflictError('Transaction ID already used');
+        return !previous;
+      });
+      if (remaining.length) {
+        const metadata = await sheets.spreadsheets.get({ spreadsheetId: connection.spreadsheet_id, fields: 'sheets(properties(sheetId,title))' });
+        const transactionSheet = (metadata.data.sheets || []).find(sheet => sheet.properties && sheet.properties.title === 'Transactions');
+        if (!transactionSheet || !Number.isInteger(transactionSheet.properties.sheetId)) throw new TransactionConflictError('Transactions sheet is unavailable');
+        const rows = remaining.map(record => ({
+          values: SHEET_COLUMNS.Transactions.map(key => {
+            const value = record[key];
+            return value == null || value === '' ? {} : { userEnteredValue: typeof value === 'number' ? { numberValue: value } : { stringValue: value } };
+          })
+        }));
+        const requests = [];
+        for (let index = 0; index < rows.length; index += IMPORT_CHUNK_SIZE) {
+          requests.push({ appendCells: { sheetId: transactionSheet.properties.sheetId, rows: rows.slice(index, index + IMPORT_CHUNK_SIZE), fields: 'userEnteredValue' } });
+        }
+        const requestBody = { requests };
+        if (Buffer.byteLength(JSON.stringify(requestBody), 'utf8') > MAX_IMPORT_REQUEST_BYTES) throw new TransactionInputError('Statement transactions are too large to import together.');
+        if (!await store.startImportWrite(subject, importId)) throw new TransactionConflictError('Import was cancelled before saving');
+        writing = true;
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId: connection.spreadsheet_id, requestBody }, { retry: false });
+        const confirmed = await readSpreadsheet(sheets, connection.spreadsheet_id);
+        if (!records.every(record => matchesRecord('Transactions', record, confirmed.Transactions.find(transaction => transaction.id === record.id)))) throw new Error('Statement transactions could not be confirmed');
+      }
+      if (!await store.finishImportWrite(subject, importId, writing ? 'sending' : 'preparing')) throw new TransactionConflictError('Import state changed');
+      return records.map(record => record.id);
+    } catch (error) {
+      if (writing) await store.markImportWriteUncertain(subject, importId);
+      else await store.finishImportWrite(subject, importId, 'preparing');
+      throw error;
+    }
+  };
+}
+
+const IMPORT_RECOVERY_WAIT_MS = 5 * 60 * 1000;
+
+function createImportRecovery({ store, readRecords, now = Date.now }) {
+  return async function recoverImport(subject) {
+    const pending = await store.getImportWrite(subject);
+    if (!pending) return { status: 'none' };
+    if (!pending.import_write_id) return { status: pending.write_status === 'needs_review' ? 'needs_review' : pending.write_status === 'in_progress' ? 'pending' : 'none' };
+    const ids = pending.import_write_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string')) throw new Error('Invalid import recovery state');
+    const records = await readRecords(subject);
+    if (!records || !Array.isArray(records.Transactions)) throw new Error('Import recovery records unavailable');
+    const found = ids.filter(id => records.Transactions.some(transaction => transaction.id === id)).length;
+    if (found && found !== ids.length) return { status: 'needs_review' };
+    const phase = pending.import_write_phase;
+    const started = Date.parse(pending.import_write_started_at);
+    if (found === ids.length || (found === 0 && (phase === 'preparing' || (phase === 'sending' && Number.isFinite(started) && now() - started >= IMPORT_RECOVERY_WAIT_MS)))) {
+      if (await store.finishImportWrite(subject, pending.import_write_id, phase)) return { status: found ? 'saved' : 'not_saved', ids };
+    }
+    return { status: 'pending' };
+  };
+}
+
 function prepareMutation(input) {
   const allowed = ['requestId', 'operation', 'expected', 'replacement'];
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !allowed.includes(key)) || !['edit', 'delete'].includes(input.operation)) throw new TransactionInputError('Invalid transaction change');
@@ -124,4 +200,4 @@ function createTransactionMutator({ store, cipher, makeSheets }) {
   };
 }
 
-module.exports = { createTransactionWriter, createTransactionMutator, prepareTransaction, prepareMutation, TransactionInputError, TransactionConflictError };
+module.exports = { createTransactionWriter, createImportTransactionWriter, createImportRecovery, createTransactionMutator, prepareTransaction, prepareMutation, TransactionInputError, TransactionConflictError, IMPORT_CHUNK_SIZE, IMPORT_RECOVERY_WAIT_MS };

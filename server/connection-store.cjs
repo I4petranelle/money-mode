@@ -82,6 +82,30 @@ function createConnectionStore(pool) {
     async markWriteUncertain(subject) {
       await pool.query("UPDATE google_connections SET write_status = 'needs_review', updated_at = NOW() WHERE google_subject = $1 AND write_status = 'in_progress'", [subject]);
     },
+    async claimImportWrite(subject, importId, ids) {
+      const result = await pool.query("UPDATE google_connections SET write_status = 'in_progress', import_write_id = $2, import_write_ids = $3::jsonb, import_write_phase = 'preparing', import_write_started_at = NOW(), updated_at = NOW() WHERE google_subject = $1 AND provisioning_status = 'ready' AND write_status = 'ready' AND spreadsheet_id IS NOT NULL RETURNING spreadsheet_id, encrypted_refresh_token", [subject, importId, JSON.stringify(ids)]);
+      return result.rows[0] || null;
+    },
+    async startImportWrite(subject, importId) {
+      const result = await pool.query("UPDATE google_connections SET import_write_phase = 'sending', import_write_started_at = NOW(), updated_at = NOW() WHERE google_subject = $1 AND write_status = 'in_progress' AND import_write_id = $2 AND import_write_phase = 'preparing'", [subject, importId]);
+      return result.rowCount === 1;
+    },
+    async getPreparedImportWrite(subject, importId, ids) {
+      const result = await pool.query("SELECT spreadsheet_id, encrypted_refresh_token FROM google_connections WHERE google_subject = $1 AND write_status = 'in_progress' AND import_write_id = $2 AND import_write_phase = 'preparing' AND import_write_ids = $3::jsonb", [subject, importId, JSON.stringify(ids)]);
+      return result.rows[0] || null;
+    },
+    async finishImportWrite(subject, importId, phase) {
+      const result = await pool.query("UPDATE google_connections SET write_status = 'ready', import_write_id = NULL, import_write_ids = NULL, import_write_phase = NULL, import_write_started_at = NULL, updated_at = NOW() WHERE google_subject = $1 AND import_write_id = $2 AND ($3::text IS NULL OR import_write_phase = $3)", [subject, importId, phase || null]);
+      return result.rowCount === 1;
+    },
+    async markImportWriteUncertain(subject, importId) {
+      const result = await pool.query("UPDATE google_connections SET write_status = 'needs_review', import_write_started_at = NOW(), updated_at = NOW() WHERE google_subject = $1 AND write_status = 'in_progress' AND import_write_id = $2", [subject, importId]);
+      return result.rowCount === 1;
+    },
+    async getImportWrite(subject) {
+      const result = await pool.query('SELECT write_status, import_write_id, import_write_ids, import_write_phase, import_write_started_at FROM google_connections WHERE google_subject = $1', [subject]);
+      return result.rows[0] || null;
+    },
     async claimProvision(subject) {
       const result = await pool.query("UPDATE google_connections SET provisioning_status = 'in_progress', updated_at = NOW() WHERE google_subject = $1 AND provisioning_status = 'not_started' RETURNING encrypted_refresh_token", [subject]);
       return result.rows[0] || null;

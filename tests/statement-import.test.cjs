@@ -9,6 +9,13 @@ const { createCurrencyConverter, createFrankfurterProvider, multiplyMinorUnits }
 const { parseMinorUnits, parseCalendarDate } = require('../server/statement-import/schemas/statement-schema.cjs');
 const republicBank = require('../server/statement-import/profiles/republic-bank-tt.cjs');
 const { createStatementImportService, ImportAccessError, ImportInputError, ImportReviewError } = require('../server/statement-import/import-review.cjs');
+function fakeImportWriter(write) {
+  return async (subject, importId, inputs) => {
+    for (const input of inputs) await write(subject, input);
+    return inputs.map(input => input.requestId);
+  };
+}
+const reservationId = '4a0d964b-b0c8-4cea-b0da-03f88393d775';
 
 const sampleText = [
   'REPUBLIC BANK LIMITED',
@@ -119,7 +126,7 @@ test('reads dated balance summaries and excludes the page footer from wrapped tr
     'Head Office 18-22 Example Street Phone 555 123 4567'
   ];
   const writes = [];
-  const service = createStatementImportService({ cipher: cipherForTests(), writeTransaction: async (...args) => writes.push(args) });
+  const service = createStatementImportService({ cipher: cipherForTests(), writeImportTransactions: fakeImportWriter(async (...args) => writes.push(args)) });
   const input = { pdfBuffer: makePdf([lines]), subject: 'user-one', bankProfile: 'republic-bank-tt', profileCurrency: 'TTD', existingTransactions: [] };
   const { token, review } = await service.createReview(input);
   assert.equal(review.statement.statementDate, null);
@@ -141,7 +148,7 @@ test('reads dated balance summaries and excludes the page footer from wrapped tr
   await assert.rejects(service.approve({ ...reviewInput, confirmation: true }), /validation/i);
   const checked = service.review({ ...reviewInput, statementDate: '2025-02-05' });
   assert.equal(checked.validation.valid, true);
-  await service.approve({ ...reviewInput, statementDate: '2025-02-05', confirmation: true });
+  await service.approve({ ...reviewInput, statementDate: '2025-02-05', confirmation: true, reservationId });
   assert.deepEqual(writes.map(([, transaction]) => [transaction.type, transaction.amountMinor]), [['income', 7000], ['income', 123000]]);
 });
 
@@ -500,19 +507,27 @@ test('only explicitly approved review rows use the existing writer and retries k
   const cipher = cipherForTests();
   const records = [];
   const writes = [];
+  const reservations = [];
   const service = createStatementImportService({
     cipher,
-    writeTransaction: async (subject, input) => {
+    reserveImport: async (subject, importId, ids) => reservations.push({ subject, importId, ids }),
+    writeImportTransactions: fakeImportWriter(async (subject, input) => {
       writes.push({ subject, input });
       if (!records.some(record => record.id === input.requestId)) records.push({ id: input.requestId, type: input.type, category: input.category, amountMinor: input.amountMinor, currency: 'TTD', description: input.description, date: input.date });
-    }
+    })
   });
   const { token, review } = await service.createReview({ pdfBuffer: makePdf([sampleText.split('\n')]), subject: 'user-one', profileCurrency: 'TTD', existingTransactions: [] });
   assert.equal(review.validation.valid, true);
   assert.equal(review.transactions[0].selected, false);
   const edits = review.transactions.map(transaction => ({ id: transaction.id, selected: true, date: transaction.date, description: transaction.description, type: transaction.type, category: transaction.category, amountMinor: transaction.amountMinor, reviewed: true, duplicateOverride: false }));
-  const first = await service.approve({ token, subject: 'user-one', edits, confirmation: true, existingTransactions: records, profileCurrency: 'TTD' });
-  const second = await service.approve({ token, subject: 'user-one', edits, confirmation: true, existingTransactions: records, profileCurrency: 'TTD' });
+  const reordered = service.review({ token, subject: 'user-one', edits: [...edits].reverse(), existingTransactions: [], profileCurrency: 'TTD' });
+  assert.deepEqual(reordered.transactions.map(row => [row.id, row.description]), edits.map(row => [row.id, row.description]));
+  await service.prepare({ token, subject: 'user-one', edits, confirmation: true, existingTransactions: records, profileCurrency: 'TTD' });
+  assert.equal(reservations.length, 1);
+  assert.deepEqual(reservations[0].ids, edits.map(edit => edit.id));
+  assert.equal(writes.length, 0);
+  const first = await service.approve({ token, subject: 'user-one', edits, confirmation: true, reservationId, existingTransactions: records, profileCurrency: 'TTD' });
+  const second = await service.approve({ token, subject: 'user-one', edits, confirmation: true, reservationId, existingTransactions: records, profileCurrency: 'TTD' });
   assert.equal(first.saved, 2);
   assert.equal(second.saved, 2);
   assert.equal(records.length, 2);
@@ -524,7 +539,7 @@ test('importing without individual review needs explicit acceptance and never by
   const writes = [];
   const service = createStatementImportService({
     cipher: cipherForTests(),
-    writeTransaction: async (subject, input) => writes.push({ subject, input })
+    writeImportTransactions: fakeImportWriter(async (subject, input) => writes.push({ subject, input }))
   });
   const { token, review } = await service.createReview({
     pdfBuffer: makePdf([sampleText.split('\n')]), subject: 'user-one', profileCurrency: 'TTD', existingTransactions: []
@@ -534,7 +549,7 @@ test('importing without individual review needs explicit acceptance and never by
     category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
   }));
   const expectedDuplicates = [{ id: review.transactions[0].id, ...review.transactions[0].duplicate }];
-  const input = { token, subject: 'user-one', edits, confirmation: true, expectedDuplicates, existingTransactions: [], profileCurrency: 'TTD' };
+  const input = { token, subject: 'user-one', edits, confirmation: true, reservationId, expectedDuplicates, existingTransactions: [], profileCurrency: 'TTD' };
   await assert.rejects(service.approve({ ...input, confirmation: false, acceptUnreviewed: true }), /explicit confirmation/i);
   await assert.rejects(service.approve(input), /review all selected/i);
   const duplicate = { id: 'existing-id', date: edits[0].date, description: edits[0].description, type: edits[0].type, amountMinor: edits[0].amountMinor, currency: 'TTD' };
@@ -562,14 +577,14 @@ test('encrypted import reviews expire, reject cross-user access, and require exp
   const cipher = cipherForTests();
   let currentTime = Date.parse('2026-11-30T12:00:00.000Z');
   const writes = [];
-  const service = createStatementImportService({ cipher, writeTransaction: async (subject, input) => writes.push({ subject, input }), now: () => currentTime });
+  const service = createStatementImportService({ cipher, writeImportTransactions: fakeImportWriter(async (subject, input) => writes.push({ subject, input })), now: () => currentTime });
   const duplicate = { id: 'existing-id', date: '2026-11-26', description: 'Deposit', type: 'income', category: 'Other income', amountMinor: 10000, currency: 'TTD' };
   const { token, review } = await service.createReview({ pdfBuffer: makePdf([sampleText.split('\n')]), subject: 'user-one', profileCurrency: 'TTD', existingTransactions: [duplicate] });
   assert.throws(() => service.review({ token, subject: 'user-two', existingTransactions: [], profileCurrency: 'TTD' }), ImportAccessError);
   const edits = review.transactions.map(transaction => ({ id: transaction.id, selected: true, date: transaction.date, description: transaction.description, type: transaction.type, category: transaction.category, amountMinor: transaction.amountMinor, reviewed: true, duplicateOverride: false }));
   await assert.rejects(service.approve({ token, subject: 'user-one', edits, confirmation: true, existingTransactions: [duplicate], profileCurrency: 'TTD' }), ImportReviewError);
   edits[0].duplicateOverride = true;
-  await service.approve({ token, subject: 'user-one', edits, confirmation: true, existingTransactions: [duplicate], profileCurrency: 'TTD' });
+  await service.approve({ token, subject: 'user-one', edits, confirmation: true, reservationId, existingTransactions: [duplicate], profileCurrency: 'TTD' });
   assert.equal(writes.length, 2);
   currentTime += 16 * 60 * 1000;
   assert.throws(() => service.review({ token, subject: 'user-one', existingTransactions: [], profileCurrency: 'TTD' }), /expired/);

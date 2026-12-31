@@ -42,6 +42,16 @@ test('cross-origin logout is rejected and duplicate cookies are ignored', async 
   const sessionRes = response();
   await handler({ method: 'GET', query: { action: 'session' }, headers: { cookie: '__Host-mm_session=one; __Host-mm_session=two' } }, sessionRes);
   assert.equal(sessionRes.body.authenticated, false);
+  assert.equal(sessionRes.body.isAdmin, false);
+});
+
+test('session reports admin access only for an authenticated admin', async () => {
+  for (const [session, expected] of [[{ is_admin: true }, true], [{ is_admin: false }, false], [null, false]]) {
+    const handler = createAuthHandler({ origin: 'https://app.example', auth: { getSession: async () => session } });
+    const res = response();
+    await handler({ method: 'GET', query: { action: 'session' }, headers: {} }, res);
+    assert.equal(res.body.isAdmin, expected);
+  }
 });
 
 test('sign-in start failures do not expose error details in responses', async () => {

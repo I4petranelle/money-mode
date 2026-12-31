@@ -1,5 +1,8 @@
 {
   "outputDirectory": "public",
+  "functions": {
+    "api/statement-import/*.js": { "maxDuration": 60 }
+  },
   "rewrites": [
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/trip-budget", "destination": "/trip-budget.html" },

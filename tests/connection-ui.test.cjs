@@ -20,7 +20,7 @@ function makeClassList(initial = []) {
   };
 }
 
-function loadApp(fetch) {
+function loadApp(fetch, recovery = async () => ({ status: 'none' })) {
   const html = fs.readFileSync(path.join(__dirname, '..', 'money-mode.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1].split('/* ---------- Nav build ---------- */')[0];
   const status = { textContent: '', isConnected: true };
@@ -44,6 +44,7 @@ function loadApp(fetch) {
     addEventListener(name, callback) { (listeners[name] ||= []).push(callback); }
   };
   const wrappedFetch = async (url, options) => {
+    if (url === '/api/statement-import/recover') return { ok: true, json: recovery };
     const response = await fetch(url, options);
     if (!response.ok || !response.json || !['/api/auth/session', '/api/records'].includes(url)) return response;
     return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: PRIVACY_VERSION } : { privacyRequired: false }), ...await response.json() }) };
@@ -321,6 +322,7 @@ function prepareStatementApproval(confirm) {
       };
       return { review: updated };
     }
+    if (url.endsWith('/prepare')) return { result: { ready: true, reservationId: '4a0d964b-b0c8-4cea-b0da-03f88393d775' } };
     savedIds = body.edits.filter(edit => edit.selected).map(edit => edit.id);
     return { result: { savedIds, saved: savedIds.length, skipped: 0, excluded: body.edits.length - savedIds.length, warnings: 2 } };
   };
@@ -344,9 +346,9 @@ test('statement choice offers individual review or confirmation without reviewin
 test('import without review confirms first and excludes duplicate warnings', async () => {
   const { fixture, calls, prompts } = prepareStatementApproval(true);
   await fixture.context.approveStatementImport(true);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(prompts[0].skipReview, true);
-  const approval = calls[1].body;
+  const approval = calls[2].body;
   assert.equal(approval.acceptUnreviewed, true);
   assert.deepEqual(Array.from(approval.edits, edit => [edit.selected, edit.reviewed, edit.duplicateOverride]), [
     [true, false, false], [false, false, false], [false, false, false]
@@ -391,7 +393,7 @@ test('statement confirmation uses the app modal and waits for explicit approval'
   assert.equal(fixture.context.document.activeElement, confirm);
   confirm.click();
   await pending;
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(fixture.elements.modalBack.classList.contains('show'), false);
   assert.equal(modal.attributes['aria-label'], undefined);
 });
@@ -447,6 +449,52 @@ test('statement import shows a loader until saving and read-back finish', async 
   assert.equal(fixture.elements.statementImportLoader.hidden, true);
 });
 
+test('an interrupted import remains blocked until server recovery completes', async () => {
+  let recoveryStatus = 'pending';
+  const fixture = loadApp(async url => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true }) };
+    if (url === '/api/sheets') return { ok: true };
+    if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    throw new Error('unexpected');
+  }, async () => ({ status: recoveryStatus }));
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.sessionStorage.setItem('moneyMode.pendingTransaction.profile-one', 'import:first,second');
+  await fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.context.accountWriteBlocked, true);
+  assert.match(fixture.dashboard.innerHTML, /Check again/);
+  assert.match(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), /^import:/);
+  recoveryStatus = 'not_saved';
+  await fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.context.accountWriteBlocked, false);
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});
+
+test('an import requiring manual review directs the user to support', async () => {
+  const fixture = loadApp(async url => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true }) };
+    if (url === '/api/sheets') return { ok: true };
+    if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    throw new Error('unexpected');
+  }, async () => ({ status: 'needs_review' }));
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  fixture.sessionStorage.setItem('moneyMode.pendingTransaction.profile-one', 'import:first,second');
+  await fixture.context.refreshGoogleConnection();
+  assert.equal(fixture.context.accountWriteBlocked, true);
+  assert.match(fixture.dashboard.innerHTML, /contact support/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Check again/);
+  assert.match(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), /^import:/);
+});
+
+test('privacy notice displays even when import cleanup is awaiting transaction records', async () => {
+  const fixture = loadApp(async url => url === '/api/auth/session' ? { ok: true, json: async () => ({ authenticated: true }) } : url === '/api/records' ? { ok: true, json: async () => ({ privacyRequired: true, records: { Profile: [{ id: 'profile-one', name: 'Jordan' }] } }) } : { ok: true });
+  fixture.sessionStorage.setItem('moneyMode.pendingTransaction.profile-one', 'import:first,second');
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.privacyView.innerHTML, /Hi Jordan/);
+  assert.match(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), /^import:/);
+});
+
 test('manual transaction save shows a loader and restores the button on failure', async () => {
   let resolveSave;
   const fixture = loadApp(() => new Promise(resolve => { resolveSave = resolve; }));
@@ -469,10 +517,10 @@ test('individual review needs one confirmation for selected rows, not another cl
     type: row.type, category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
   }));
   await fixture.context.approveStatementImport();
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(prompts[0].skipReview, undefined);
-  assert.deepEqual(Array.from(calls[1].body.edits, edit => edit.reviewed), [true, true, false]);
-  assert.equal(calls[1].body.acceptUnreviewed, false);
+  assert.deepEqual(Array.from(calls[2].body.edits, edit => edit.reviewed), [true, true, false]);
+  assert.equal(calls[2].body.acceptUnreviewed, false);
 });
 
 test('changed duplicate warnings or unconfirmed exact duplicates stop approval', async () => {
@@ -701,6 +749,23 @@ test('budget navigation indicates the active page only when selected', () => {
   assert.doesNotMatch(fixture.accountNav.innerHTML, /aria-label="Budgets"[^>]*aria-current=/);
   fixture.context.setAccountNavigation('budget');
   assert.match(fixture.accountNav.innerHTML, /aria-label="Budgets"[^>]*class="active" aria-current="page"/);
+});
+
+test('admin navigation appears only for an authenticated admin session', async () => {
+  let isAdmin = true;
+  const fixture = loadApp(async url => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true, isAdmin }) };
+    if (url === '/api/sheets') return { ok: true };
+    if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    throw new Error('unexpected');
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.accountNav.innerHTML, /class="account-admin" href="\/admin"[^>]*>Admin<\/a>/);
+  isAdmin = false;
+  await fixture.context.refreshGoogleConnection();
+  assert.doesNotMatch(fixture.accountNav.innerHTML, /class="account-admin"/);
 });
 
 test('invalid account totals show an error instead of an incomplete page', () => {

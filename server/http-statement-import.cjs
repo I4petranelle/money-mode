@@ -121,7 +121,7 @@ function createStatementReviewHandler({ auth, origin, readRecords, statementImpo
   };
 }
 
-function createStatementApproveHandler({ auth, origin, readRecords, statementImport }) {
+function createStatementApproveHandler({ auth, origin, readRecords, statementImport }, operation = 'approve') {
   return async function handleApprove(req, res) {
     setPrivateHeaders(res);
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
@@ -129,10 +129,10 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
       const body = await readJsonBody(req);
-      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate', 'confirmation', 'acceptUnreviewed', 'expectedDuplicates'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate', 'confirmation', 'acceptUnreviewed', 'expectedDuplicates', 'reservationId'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
-      const result = await statementImport.approve({
+      const result = await statementImport[operation]({
         token: body.token,
         subject: session.google_subject,
         edits: body.edits,
@@ -140,6 +140,7 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
         confirmation: body.confirmation,
         acceptUnreviewed: body.acceptUnreviewed,
         expectedDuplicates: body.expectedDuplicates,
+        reservationId: body.reservationId,
         existingTransactions: records.Transactions,
         profileCurrency: records.Profile[0].currency
       });
@@ -150,11 +151,29 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
   };
 }
 
+function createStatementRecoverHandler({ auth, origin, recoverImport }) {
+  return async function handleRecover(req, res) {
+    setPrivateHeaders(res);
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+    if (req.headers.origin !== origin) return res.status(403).json({ error: 'Request rejected.' });
+    try {
+      const session = await auth.getSession(readCookie(req.headers.cookie, SESSION_COOKIE));
+      if (!session) return res.status(401).json({ error: 'Sign in to check an import.' });
+      if (session.privacy_version !== PRIVACY_VERSION) return res.status(403).json({ error: 'Review the privacy notice before continuing.' });
+      return res.status(200).json(await recoverImport(session.google_subject));
+    } catch (error) {
+      return sendFailure(res, error);
+    }
+  };
+}
+
 function createStatementImportHandler(dependencies) {
   const handlers = {
     upload: createStatementUploadHandler(dependencies),
     review: createStatementReviewHandler(dependencies),
-    approve: createStatementApproveHandler(dependencies)
+    prepare: createStatementApproveHandler(dependencies, 'prepare'),
+    approve: createStatementApproveHandler(dependencies),
+    recover: createStatementRecoverHandler(dependencies)
   };
   return function handleStatementImport(req, res) {
     const action = req.query && req.query.action;

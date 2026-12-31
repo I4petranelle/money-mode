@@ -43,7 +43,7 @@ function createAuthHandler({ auth, origin }) {
     if (action === 'session' && req.method === 'GET') {
       try {
         const session = await auth.getSession(readCookie(req.headers.cookie, SESSION_COOKIE));
-        return res.status(200).json({ authenticated: Boolean(session), privacyRequired: Boolean(session && session.privacy_version !== PRIVACY_VERSION), privacyVersion: PRIVACY_VERSION });
+        return res.status(200).json({ authenticated: Boolean(session), isAdmin: Boolean(session && session.is_admin === true), privacyRequired: Boolean(session && session.privacy_version !== PRIVACY_VERSION), privacyVersion: PRIVACY_VERSION });
       } catch {
         return res.status(503).json({ error: 'Session is temporarily unavailable.' });
       }

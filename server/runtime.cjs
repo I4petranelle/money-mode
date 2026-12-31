@@ -5,7 +5,7 @@ const { createConnectionStore } = require('./connection-store.cjs');
 const { createGoogleAuth } = require('./google-auth.cjs');
 const { createSheetProvisioner } = require('./sheets-provision.cjs');
 const { createProfileWriter } = require('./profile-write.cjs');
-const { createTransactionWriter, createTransactionMutator } = require('./transaction-write.cjs');
+const { createTransactionWriter, createImportTransactionWriter, createImportRecovery, createTransactionMutator, TransactionConflictError } = require('./transaction-write.cjs');
 const { createBudgetWriter, createBudgetMutator } = require('./budget-write.cjs');
 const { createBalanceWriter, createBalanceMutator } = require('./balance-write.cjs');
 const { createGoalWriter, createGoalMutator } = require('./goal-write.cjs');
@@ -57,7 +57,12 @@ function getRuntime() {
   const writeProfile = createProfileWriter({ store, cipher, makeSheets });
   const writeTransaction = createTransactionWriter({ store, cipher, makeSheets });
   const changeTransaction = createTransactionMutator({ store, cipher, makeSheets });
-  const statementImport = createStatementImportService({ cipher, writeTransaction });
+  const writeImportTransactions = createImportTransactionWriter({ store, cipher, makeSheets });
+  const reserveImport = async (subject, importId, ids) => {
+    const connection = await store.claimImportWrite(subject, importId, ids);
+    if (!connection) throw new TransactionConflictError('Spreadsheet is busy or unavailable');
+  };
+  const statementImport = createStatementImportService({ cipher, reserveImport, writeImportTransactions });
   const writeBudget = createBudgetWriter({ store, cipher, makeSheets });
   const changeBudget = createBudgetMutator({ store, cipher, makeSheets });
   const writeBalance = createBalanceWriter({ store, cipher, makeSheets });
@@ -70,7 +75,8 @@ function getRuntime() {
     const token = cipher.decrypt(connection.encrypted_refresh_token, subject);
     return readSpreadsheet(makeSheets(token), connection.spreadsheet_id);
   };
-  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, statementImport, origin };
+  const recoverImport = createImportRecovery({ store, readRecords });
+  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, statementImport, recoverImport, origin };
   return runtime;
 }
 

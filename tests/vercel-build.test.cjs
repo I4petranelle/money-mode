@@ -20,3 +20,28 @@ test('preview build skips database migrations and seeds', () => {
   }, { filename });
   assert.equal(built, true);
 });
+
+test('preview migration runs only when explicitly requested and stops the build on failure', () => {
+  const filename = path.join(__dirname, '..', 'scripts', 'vercel-build.cjs');
+  for (const status of [0, 1]) {
+    const calls = [];
+    let built = false;
+    const mockedRequire = name => {
+      if (name === 'node:child_process') return { spawnSync: (...args) => { calls.push(args); return { status }; } };
+      if (name === 'node:path') return path;
+      if (name === './build.cjs') { built = true; return {}; }
+      throw new Error('Unexpected dependency: ' + name);
+    };
+    const run = () => vm.runInNewContext(readFileSync(filename, 'utf8'), {
+      require: mockedRequire,
+      __dirname: path.dirname(filename),
+      process: { execPath: 'node', env: { VERCEL_ENV: 'preview', MONEY_MODE_APPLY_PREVIEW_SCHEMA: '1' }, exit: code => { throw new Error('exit ' + code); } }
+    }, { filename });
+    if (status) assert.throws(run, /exit 1/);
+    else run();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1][0], path.join(__dirname, '..', 'scripts', 'apply-preview-schema.cjs'));
+    assert.equal(calls[0][1][1], '--preview');
+    assert.equal(built, status === 0);
+  }
+});

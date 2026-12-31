@@ -59,7 +59,7 @@ function validateEdits(transactions, edits) {
   if (!Array.isArray(edits) || edits.length !== transactions.length || edits.length > MAX_REVIEW_ROWS) throw new ImportReviewError('Review details are invalid.');
   const byId = new Map(transactions.map(transaction => [transaction.id, transaction]));
   const seen = new Set();
-  return edits.map(edit => {
+  const validated = edits.map(edit => {
     if (!edit || typeof edit !== 'object' || Array.isArray(edit) || Object.keys(edit).some(key => !['id', 'selected', 'date', 'description', 'type', 'category', 'amountMinor', 'reviewed', 'duplicateOverride'].includes(key))) throw new ImportReviewError('Review details are invalid.');
     const source = byId.get(edit.id);
     if (!source || seen.has(edit.id)) throw new ImportReviewError('Review details are invalid.');
@@ -72,6 +72,8 @@ function validateEdits(transactions, edits) {
     if (!validDate || typeof edit.description !== 'string' || edit.description.length > 500 || !Number.isSafeInteger(edit.amountMinor) || edit.amountMinor <= 0 || !validType || !validCategory) throw new ImportReviewError('Check the date, description, amount, type, and category for each selected transaction.');
     return { ...edit, date };
   });
+  const byEditId = new Map(validated.map(edit => [edit.id, edit]));
+  return transactions.map(transaction => byEditId.get(transaction.id));
 }
 
 function getFrozenAmount(transaction, editedAmount) {
@@ -154,7 +156,7 @@ function reviewPayload(payload, edits, existingTransactions, statementDate) {
   return { importId: payload.importId, expiresAt: payload.expiresAt, statement, transactions: rows, validation, totals };
 }
 
-function createStatementImportService({ cipher, writeTransaction, fetchRates, now = Date.now }) {
+function createStatementImportService({ cipher, reserveImport, writeImportTransactions, fetchRates, now = Date.now }) {
   async function createReview({ pdfBuffer, subject, profileCurrency, existingTransactions, bankProfile }) {
     const selectedProfile = bankProfile == null ? null : getBankProfile(bankProfile);
     if (bankProfile != null && !selectedProfile) throw new ImportInputError('Select a supported bank.');
@@ -220,7 +222,7 @@ function createStatementImportService({ cipher, writeTransaction, fetchRates, no
     return reviewPayload(payload, edits, existingTransactions, statementDate);
   }
 
-  async function approve({ token, subject, edits, statementDate, confirmation, acceptUnreviewed, expectedDuplicates, existingTransactions, profileCurrency }) {
+  function validateApproval({ token, subject, edits, statementDate, confirmation, acceptUnreviewed, expectedDuplicates, existingTransactions, profileCurrency }) {
     if (confirmation !== true) throw new ImportReviewError('Explicit confirmation is required.');
     if (acceptUnreviewed !== undefined && typeof acceptUnreviewed !== 'boolean') throw new ImportReviewError('Review details are invalid.');
     const payload = getToken(cipher, token, subject, now());
@@ -245,32 +247,38 @@ function createStatementImportService({ cipher, writeTransaction, fetchRates, no
       if (row.duplicate.status === 'possible-duplicate' && !row.reviewed) throw new ImportReviewError('Review possible duplicates before importing.');
       if (!Number.isSafeInteger(row.profileAmountMinor) || row.profileAmountMinor <= 0) throw new ImportReviewError('A selected transaction has no usable profile-currency amount.');
     }
-    let saved = 0, skipped = 0;
-    const savedIds = [];
-    for (const row of selected) {
-      const source = payload.transactions.find(transaction => transaction.id === row.id);
-      await writeTransaction(subject, {
-        requestId: source.id,
+    return { payload, review, selected };
+  }
+
+  async function prepare(input) {
+    const { selected } = validateApproval(input);
+    const reservationId = randomUUID();
+    await reserveImport(input.subject, reservationId, selected.map(row => row.id));
+    return { ready: true, reservationId };
+  }
+
+  async function approve(input) {
+    const { payload, review, selected } = validateApproval(input);
+    if (typeof input.reservationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.reservationId)) throw new ImportReviewError('Prepare the import before saving.');
+    const savedIds = await writeImportTransactions(input.subject, input.reservationId, selected.map(row => ({
+        requestId: row.id,
         type: row.type,
         category: row.category,
         amountMinor: row.profileAmountMinor,
         description: row.description,
         date: row.date
-      });
-      saved += 1;
-      savedIds.push(row.id);
-    }
+      })), input.profileCurrency);
     return {
       importId: payload.importId,
-      saved,
-      skipped,
+      saved: savedIds.length,
+      skipped: 0,
       excluded: review.totals.excludedCount,
       warnings: selected.filter(row => row.requiresReview || row.duplicate.status !== 'new').length,
       savedIds
     };
   }
 
-  return { createReview, review, approve };
+  return { createReview, review, prepare, approve };
 }
 
 module.exports = { createStatementImportService, ImportInputError, ImportAccessError, ImportExpiredError, ImportReviewError, IMPORT_LIFETIME_MS, MAX_REVIEW_ROWS, MAX_TOKEN_PAYLOAD_BYTES };

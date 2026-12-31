@@ -75,7 +75,7 @@ button:active,.btn:active,[role="button"]:active{transform:scale(.98)}
 .account-nav{display:flex;flex-direction:column;gap:4px;position:fixed;top:64px;bottom:0;left:0;width:224px;z-index:25;background:var(--surface);border-right:1px solid var(--line);padding:22px 14px;overflow-y:auto}
 .account-drawer-head{display:none}
 .account-nav-backdrop{display:none}
-.account-nav > button{flex:0 0 auto;width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:var(--muted);padding:11px 13px;text-align:left;font-size:14px;font-weight:600;border-radius:10px;min-height:44px;white-space:normal}
+.account-nav > button,.account-nav > .account-admin{flex:0 0 auto;width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:var(--muted);padding:11px 13px;text-align:left;font-size:14px;font-weight:600;border-radius:10px;min-height:44px;white-space:normal;text-decoration:none}
 .account-nav > button svg{width:19px;height:19px;flex:0 0 19px;display:block}
 .account-nav > button.active{background:var(--blue-soft);color:var(--blue)}
 .account-nav .nav-short{display:none}
@@ -897,11 +897,12 @@ function renderProfile(m){
   '<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Your data</h3><p class="muted" style="font-size:13.5px">The demo uses fictional data. Changes reset on reload and do not connect to a bank.</p><button class="btn ghost small" onclick="askReset()">Reset demo</button></div>';
 }
 
-var accountRecords=null,accountPage="home",accountTxRequestId=null,accountTxExpected=null,accountBudgetRequestId=null,accountBudgetExpected=null,accountBalanceRequestId=null,accountBalanceExpected=null,accountGoalRequestId=null,accountGoalExpected=null,accountTxSaving=false,accountWriteBlocked=false,privacyPolicyVersion=null,statementImportState=null,statementImportBusy=false,statementImportMessage="";
+var accountRecords=null,accountPage="home",accountIsAdmin=false,accountImportRecoveryPending=false,accountImportRecoveryNeedsReview=false,accountTxRequestId=null,accountTxExpected=null,accountBudgetRequestId=null,accountBudgetExpected=null,accountBalanceRequestId=null,accountBalanceExpected=null,accountGoalRequestId=null,accountGoalExpected=null,accountTxSaving=false,accountWriteBlocked=false,privacyPolicyVersion=null,statementImportState=null,statementImportBusy=false,statementImportMessage="";
 function isProduction(){return document.documentElement&&document.documentElement.dataset.deployment==="production"}
 function pendingTransactionKey(records){return "moneyMode.pendingTransaction."+records.Profile[0].id}
 function checkPendingTransaction(records){
   if(!records.Profile[0].id)throw new Error("invalid profile");
+  if(accountImportRecoveryPending)return true;
   try{
     var pending=sessionStorage.getItem(pendingTransactionKey(records));
     var isBudget=pending&&pending.indexOf("budget:")===0,isBudgetEvent=pending&&pending.indexOf("budget-event:")===0,isBalance=pending&&pending.indexOf("balance:")===0,isBalanceEvent=pending&&pending.indexOf("balance-event:")===0,isGoal=pending&&pending.indexOf("goal:")===0,isGoalEvent=pending&&pending.indexOf("goal-event:")===0,isImport=pending&&pending.indexOf("import:")===0,isEvent=pending&&pending.indexOf("event:")===0,pendingId=isBudget?pending.slice(7):isBudgetEvent?pending.slice(13):isBalance?pending.slice(8):isBalanceEvent?pending.slice(14):isGoal?pending.slice(5):isGoalEvent?pending.slice(11):isImport?pending.slice(7):isEvent?pending.slice(6):pending;
@@ -949,7 +950,7 @@ function renderAccountDashboard(records){
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Your money at a glance","What's good, "+esc(profile.name)+"?","Your money. Your plan. · "+esc(profile.currency),'<div class="top-actions"><button class="btn" onclick="openAccountTransaction()" '+(accountWriteBlocked?'disabled':'')+'>+ Add transaction</button><button class="btn ghost small" onclick="signOutGoogle()">Sign out</button></div>')+
     '<section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;background:#edf4fc"><div><div class="eyebrow">Upcoming group trip</div><strong style="display:block;margin-top:3px">Florida &amp; Royal Caribbean 2027</strong><span class="muted" style="font-size:13px">'+tripFlightCountdown()+' · March 24–April 4</span></div><a class="btn secondary small" href="/trip-budget">View trip budget</a></section>'+
-    (accountWriteBlocked?'<div class="notice" style="margin-bottom:14px">A previous save could not be confirmed. Check your Sheet and contact support at info@gopetranelle.com before adding another.</div>':"")+
+    (accountWriteBlocked?'<div class="notice" style="margin-bottom:14px">A previous save could not be confirmed. '+(accountImportRecoveryPending&&!accountImportRecoveryNeedsReview?'Check again in a few minutes. <button class="btn ghost small" type="button" onclick="refreshGoogleConnection()">Check again</button>':'Check your Sheet and contact support at info@gopetranelle.com before adding another.')+'</div>':"")+
     '<div class="grid stats">'+stat("Net worth",amount(net),owed?"Assets and money owed less liabilities":"Assets less liabilities")+stat("Income this month",amount(income),"Recorded this month","positive")+stat("Expenses this month",amount(expense),"Recorded this month","negative")+stat("Net cash flow",amount(cashflow),"Income and repayments less expenses",cashflow>=0?"positive":"negative")+'</div>'+
     '<section class="card" style="margin-bottom:14px"><div class="section-title"><div><div class="eyebrow">Your financial position</div><h3 style="margin:3px 0 0">Savings &amp; loans</h3></div><button class="btn ghost small" onclick="goAccount(\'networth\')">View net worth</button></div><div class="grid two" style="margin-top:6px"><div><div class="stat-label">Savings &amp; assets</div><div class="stat-value positive" style="font-size:23px">'+amount(assetTotal)+'</div>'+(owed?'<div class="stat-foot">Includes money owed to you</div>':'')+'<button class="btn small" style="margin-top:10px" onclick="openAccountBalance(\'savings\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add savings balance</button></div><div><div class="stat-label">Loans &amp; debt</div><div class="stat-value" style="font-size:23px">'+amount(liabilityTotal)+'</div><div class="stat-foot">'+liabilities.length+' balances recorded</div><button class="btn secondary small" style="margin-top:10px" onclick="openAccountBalance(\'loan\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add current loan</button></div></div></section>'+
     '<div class="grid two"><section class="card"><div class="section-title"><h3>Recent activity</h3><button class="btn ghost small" onclick="goAccount(\'activity\')">See all</button></div>'+(recent.map(function(tx){return accountTxRow(tx)}).join("")||'<div class="empty">No transactions recorded yet.</div>')+'</section>'+
@@ -971,7 +972,7 @@ function mobileNavItems(){
 function setAccountNavigation(active){
   var nav=document.getElementById("accountNav"),mobile=document.getElementById("accountMobileNav"),toggle=document.getElementById("accountMenuToggle");
   if(nav){
-    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+'<a class="account-policy" href="?privacy=1">Privacy notice</a>';
+    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+(accountIsAdmin?'<a class="account-admin" href="/admin" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">Admin</a>':'')+'<a class="account-policy" href="?privacy=1">Privacy notice</a>';
     nav.classList.remove("hide");
   }
   if(mobile){
@@ -981,6 +982,7 @@ function setAccountNavigation(active){
   if(toggle)toggle.classList.remove("hide");
 }
 function hideAccountNavigation(){
+  accountIsAdmin=false;
   closeAccountMenu();
   var nav=document.getElementById("accountNav"),mobile=document.getElementById("accountMobileNav"),toggle=document.getElementById("accountMenuToggle");
   if(nav){nav.classList.add("hide");nav.innerHTML=""}
@@ -1096,7 +1098,7 @@ function renderAccountActivity(){
   if(!accountRecords)return;
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Money in / money out","Your transactions","Review, filter and add to your income and expenses. · "+esc(accountRecords.Profile[0].currency),'<div class="actions pagehead-actions"><button class="btn secondary" onclick="openStatementImport()" '+(accountWriteBlocked?'disabled':'')+'>Import statement</button><button class="btn" onclick="openAccountTransaction()" '+(accountWriteBlocked?'disabled':'')+'>+ Add transaction</button></div>')+
-    (accountWriteBlocked?'<div class="notice" style="margin-bottom:14px">A previous save could not be confirmed. Check your Sheet and contact support at info@gopetranelle.com before adding another.</div>':'')+
+    (accountWriteBlocked?'<div class="notice" style="margin-bottom:14px">A previous save could not be confirmed. '+(accountImportRecoveryPending&&!accountImportRecoveryNeedsReview?'Check again in a few minutes. <button class="btn ghost small" type="button" onclick="refreshGoogleConnection()">Check again</button>':'Check your Sheet and contact support at info@gopetranelle.com before adding another.')+'</div>':'')+
     '<div class="tabs"><button class="tab active" onclick="filterAccountTransactions(\'all\',this)">All</button><button class="tab" onclick="filterAccountTransactions(\'income\',this)">Income</button><button class="tab" onclick="filterAccountTransactions(\'expense\',this)">Expenses</button></div><div class="card" id="accountTxList"></div>';
   filterAccountTransactions("all");
   setAccountNavigation("activity");
@@ -1184,7 +1186,7 @@ function statementReviewPagination(){
   return '<nav class="statement-review-pagination" aria-label="Transaction review pages"><button class="btn ghost small" type="button" data-page-previous onclick="changeStatementReviewPage(-1)">Previous</button><span data-page-status aria-live="polite"></span><button class="btn ghost small" type="button" data-page-next onclick="changeStatementReviewPage(1)">Next</button></nav>';
 }
 function statementImportFeedback(){
-  return '<div class="statement-import-feedback"><span class="inline-loader" id="statementImportLoader" aria-hidden="true" hidden></span><p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p></div>';
+  return '<div class="statement-import-feedback"><span class="inline-loader" id="statementImportLoader" aria-hidden="true" hidden></span><p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p>'+(accountImportRecoveryPending&&!accountImportRecoveryNeedsReview?'<button class="btn ghost small" type="button" onclick="refreshGoogleConnection()">Check again</button>':'')+'</div>';
 }
 function statementQuickEdits(review){
   return review.transactions.map(function(row){
@@ -1366,11 +1368,10 @@ async function approveStatementImport(skipReview){
     try{sessionStorage.setItem(pendingTransactionKey(accountRecords),"import:"+selected.map(function(row){return row.id}).join(","))}
     catch(problem){statementImportBusy=false;button.disabled=false;statementImportMessage="This browser cannot safely track the approval. Enable session storage and try again.";renderStatementImportReview();return}
     setStatementImportReviewMessage("Saving transactions…",false,true);
-    var approved;
-    try{approvalStarted=true;approved=await postStatementImport("/api/statement-import/approve",{token:statementImportState.token,edits:edits,statementDate:statementDate,confirmation:true,acceptUnreviewed:Boolean(skipReview),expectedDuplicates:expectedDuplicates})}
+    var approved,approval={token:statementImportState.token,edits:edits,statementDate:statementDate,confirmation:true,acceptUnreviewed:Boolean(skipReview),expectedDuplicates:expectedDuplicates};
+    try{approvalStarted=true;var prepared=await postStatementImport("/api/statement-import/prepare",approval);if(!prepared.result||!prepared.result.reservationId)throw new Error("Import preparation failed.");approval.reservationId=prepared.result.reservationId;approved=await postStatementImport("/api/statement-import/approve",approval)}
     catch(problem){
-      if(problem.status===400||problem.status===401||problem.status===403||problem.status===415||(problem.status===409&&!/spreadsheet/i.test(problem.message))){try{sessionStorage.removeItem(pendingTransactionKey(accountRecords))}catch(storageProblem){}approvalStarted=false}
-      else accountWriteBlocked=true;
+      accountWriteBlocked=true;accountImportRecoveryPending=true;
       throw problem;
     }
     if(!approved.result||!Array.isArray(approved.result.savedIds))throw new Error("The import result could not be confirmed.");
@@ -1392,7 +1393,7 @@ async function approveStatementImport(skipReview){
     statementImportBusy=false;
     if(approvalStarted)accountWriteBlocked=true;
     statementImportMessage=problem.message||"Approval could not be confirmed. Check your Sheet before retrying.";
-    if(accountWriteBlocked)statementImportMessage="The save could not be confirmed. Check your Sheet and contact support before retrying.";
+    if(accountWriteBlocked)statementImportMessage="The import could not be confirmed. Check again in a few minutes.";
     renderStatementImportReview();
   }
 }
@@ -1659,7 +1660,7 @@ function renderPrivacyNotice(name,acknowledge){
     '<h2>Google access</h2><p>When you sign in, you choose whether to grant InBalance permission to create and manage files used with this app. We do not request access to your entire Google Drive. You can revoke access in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account permissions</a>; doing so stops the app from accessing your Sheet.</p>'+
     '<h2>Information we keep</h2><p>InBalance stores connection metadata separately from your Sheet, including your Google account identifier, spreadsheet identifier, encrypted access credentials, session information, the date and count of successful sign-ins, and your acknowledgment of this notice. We do not store sign-in email addresses or names in this connection record. If you are added to the trip traveler list, your email address is stored for the organizer’s planning roster and can be removed by an InBalance admin. The roster does not control access to the public trip budget. Google, Vercel, and Neon provide sign-in, storage, hosting, or connection services. Those providers may retain technical information such as request metadata and IP addresses under their own policies. Google Fonts is used to display the app.</p>'+
     '<h2>Access, export, and deletion</h2><p>You can open and export your spreadsheet using Google Sheets. Deleting a transaction, budget, goal, or balance in InBalance removes it from the app view, but its history can remain in the Sheet. Deleting or changing Sheet data directly can make the app unable to read it.</p><p>You can permanently delete your InBalance account from Profile &amp; preferences. This removes the account and connection metadata stored by InBalance, including your saved Google connection credentials, spreadsheet link, and active sessions. <strong>Your Google Sheet and all financial data in it remain in your Google Drive and are not changed or deleted.</strong> Account deletion stops InBalance from using its saved credentials, but does not remove InBalance from your Google Account\'s authorized apps; you can revoke that permission separately in <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account permissions</a>. Google, Vercel, or Neon may retain technical records under their own policies.</p><p>For access, correction, or deletion requests concerning connection metadata, contact <a href="mailto:info@gopetranelle.com">info@gopetranelle.com</a>. Depending on where you live, you may have additional privacy rights.</p>'+
-    '<h2>Security and retention</h2><p>Refresh tokens are encrypted when stored, but no service can guarantee absolute security. Connection metadata remains until it is removed, and service providers may retain technical logs according to their own policies.</p>'+
+    '<h2>Security and retention</h2><p>Refresh tokens are encrypted when stored, but no service can guarantee absolute security. During a statement import, random import and transaction IDs and save status are stored temporarily to recover interrupted saves; statement contents are not stored in the central database. Connection metadata remains until it is removed, and service providers may retain technical logs according to their own policies.</p>'+
     '<h2>About InBalance</h2><p>InBalance does not connect to your bank. It relies on information you enter and is not financial, tax, or investment advice. You are responsible for reviewing your records and decisions.</p>'+
     '<h2>Contact</h2><p>InBalance, New York, NY<br><a href="mailto:info@gopetranelle.com">info@gopetranelle.com</a></p>'+
     (acknowledge?'<form class="privacy-actions" onsubmit="acceptPrivacyNotice(event)"><label class="checkrow"><input type="checkbox" id="privacyAcknowledge" required> I have read and understand this privacy notice.</label><p class="muted" id="privacyError" role="status"></p><div class="actions"><button type="button" class="btn ghost" onclick="signOutGoogle()">Sign out</button><button type="submit" class="btn" id="privacyContinue">Continue</button></div></form>':'<div class="privacy-actions"><a href="/app">Back to InBalance</a></div>');
@@ -1690,6 +1691,7 @@ async function refreshGoogleConnection(){
     if(!sessionResponse.ok)throw new Error("unavailable");
     var session=await sessionResponse.json();
     if(!status.isConnected)return;
+    accountIsAdmin=session.authenticated===true&&session.isAdmin===true;
     if(!session.authenticated){
       status.textContent=authCallback==="failed"?"Google sign-in was not completed. Try again.":"Not connected to Google.";
       actions.innerHTML=googleSignInAction();
@@ -1703,11 +1705,22 @@ async function refreshGoogleConnection(){
     var setupResponse=await fetch("/api/sheets",{method:"POST",credentials:"same-origin",cache:"no-store"});
     if(!status.isConnected)return;
     if(!setupResponse.ok){status.textContent="Spreadsheet setup needs attention. Please contact support at info@gopetranelle.com before retrying.";return}
+    var importRecovery=null;
+    try{importRecovery=await postStatementImport("/api/statement-import/recover",{});accountImportRecoveryPending=!["none","saved","not_saved"].includes(importRecovery.status);accountImportRecoveryNeedsReview=importRecovery.status==="needs_review"}
+    catch(problem){accountImportRecoveryPending=true;accountImportRecoveryNeedsReview=false}
     var recordsResponse=await fetch("/api/records",{credentials:"same-origin",cache:"no-store"});
     if(!status.isConnected)return;
     if(!recordsResponse.ok){status.textContent="Your spreadsheet could not be read. Please reconnect or contact support at info@gopetranelle.com.";return}
     var result=await recordsResponse.json();
     if(!result.records||!Array.isArray(result.records.Profile)||typeof result.privacyRequired!=="boolean"||typeof session.privacyVersion!=="string")throw new Error("invalid records");
+    if(!result.privacyRequired&&importRecovery&&!accountImportRecoveryPending&&result.records.Profile[0]&&result.records.Profile[0].id){
+      var pendingKey=pendingTransactionKey(result.records),pendingImport=sessionStorage.getItem(pendingKey);
+      if(pendingImport&&pendingImport.indexOf("import:")===0){
+        var pendingIds=pendingImport.slice(7).split(","),matched=pendingIds.filter(function(id){return result.records.Transactions.some(function(tx){return tx.id===id})}).length;
+        if(matched>0&&matched<pendingIds.length)toast("Some transactions were saved. Check your Sheet before importing again.");
+        sessionStorage.removeItem(pendingKey);
+      }
+    }
     if(result.privacyRequired){
       privacyPolicyVersion=session.privacyVersion;renderPrivacyNotice(result.records.Profile[0]&&result.records.Profile[0].name,true);
     }else if(result.records.Profile.length===0){
@@ -1735,7 +1748,7 @@ async function saveOnboarding(event){
 }
 async function signOutGoogle(){
   if(accountTxSaving||statementImportBusy){toast("Please wait for the save to finish.");return}
-  try{var response=await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",cache:"no-store"});if(!response.ok)throw new Error("unavailable");authCallback=null;privacyPolicyVersion=null;accountRecords=null;accountTxRequestId=null;accountTxExpected=null;accountBudgetRequestId=null;accountBudgetExpected=null;accountBalanceRequestId=null;accountBalanceExpected=null;accountGoalRequestId=null;accountGoalExpected=null;accountWriteBlocked=false;statementImportState=null;statementImportMessage="";document.getElementById("privacyView").classList.add("hide");document.getElementById("privacyView").innerHTML="";hideAccountNavigation();document.getElementById("accountDashboard").classList.add("hide");document.getElementById("accountDashboard").innerHTML="";document.getElementById("accountMain").classList.remove("hide");await refreshGoogleConnection()}
+  try{var response=await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",cache:"no-store"});if(!response.ok)throw new Error("unavailable");authCallback=null;privacyPolicyVersion=null;accountRecords=null;accountTxRequestId=null;accountTxExpected=null;accountBudgetRequestId=null;accountBudgetExpected=null;accountBalanceRequestId=null;accountBalanceExpected=null;accountGoalRequestId=null;accountGoalExpected=null;accountWriteBlocked=false;accountImportRecoveryPending=false;accountImportRecoveryNeedsReview=false;statementImportState=null;statementImportMessage="";document.getElementById("privacyView").classList.add("hide");document.getElementById("privacyView").innerHTML="";hideAccountNavigation();document.getElementById("accountDashboard").classList.add("hide");document.getElementById("accountDashboard").innerHTML="";document.getElementById("accountMain").classList.remove("hide");await refreshGoogleConnection()}
   catch(error){toast("Could not sign out. Please try again.")}
 }
 

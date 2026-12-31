@@ -15,6 +15,10 @@ ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS privacy_accepted_at TIME
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS login_count BIGINT NOT NULL DEFAULT 0
   CHECK (login_count >= 0);
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_id TEXT;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_ids JSONB;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_phase TEXT;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_started_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS oauth_attempts (
   state_hash TEXT PRIMARY KEY,
