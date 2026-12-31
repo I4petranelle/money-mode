@@ -4,12 +4,12 @@ function mapSettings(row) {
   return {
     tripId: row.trip_id,
     tripName: row.trip_name,
-    startDate: String(row.start_date).slice(0, 10),
-    flightDate: String(row.flight_date).slice(0, 10),
+    startDate: row.start_date,
+    flightDate: row.flight_date,
     flightTime: row.flight_time,
     cruiseName: row.cruise_name,
-    cruiseStart: String(row.cruise_start).slice(0, 10),
-    cruiseEnd: String(row.cruise_end).slice(0, 10),
+    cruiseStart: row.cruise_start,
+    cruiseEnd: row.cruise_end,
     travelerCount: Number(row.traveler_count),
     exchangeRate: Number(row.exchange_rate),
     contingencyPercent: Number(row.contingency_percent)
@@ -32,7 +32,12 @@ function mapItem(row) {
 
 function createTripBudgetStore(pool) {
   async function readTripBudget(queryable) {
-    const settings = await queryable.query('SELECT * FROM trip_budget_settings WHERE trip_id = $1', [TRIP_ID]);
+    const settings = await queryable.query(`SELECT *,
+      TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
+      TO_CHAR(flight_date, 'YYYY-MM-DD') AS flight_date,
+      TO_CHAR(cruise_start, 'YYYY-MM-DD') AS cruise_start,
+      TO_CHAR(cruise_end, 'YYYY-MM-DD') AS cruise_end
+      FROM trip_budget_settings WHERE trip_id = $1`, [TRIP_ID]);
     if (!settings.rows.length) throw new Error('Trip budget is not initialized');
     const items = await queryable.query('SELECT * FROM trip_budget_items WHERE trip_id = $1 ORDER BY sort_order, item_id', [TRIP_ID]);
     return { settings: mapSettings(settings.rows[0]), items: items.rows.map(mapItem) };

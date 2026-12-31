@@ -78,6 +78,11 @@ an admin deletes. Only signed-in users whose verified Google email is on the
 traveler list see its link and flight countdown on their dashboard. The trip page
 itself remains public and can be shared directly.
 
+Calendar dates are stored and exchanged in ISO format and displayed with month
+names. Native date pickers may follow the user's device format. Free-form trip
+item labels that cannot be interpreted unambiguously remain as entered. Republic
+Bank statement dates are interpreted according to that bank's statement format.
+
 To review aggregate sign-ins from a restricted database console:
 
 ```sql

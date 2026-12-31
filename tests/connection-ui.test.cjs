@@ -166,7 +166,7 @@ test('mobile statement pages retain edits and selections across 100 transactions
   rows[0].fields.description.value = 'Edited item';
   fixture.context.updateStatementMobileSummary(rows[0]);
   assert.equal(rows[0].summary.description.textContent, 'Edited item');
-  assert.equal(rows[0].summary.meta.textContent, '05/02/2025 · Income · Other income');
+  assert.equal(rows[0].summary.meta.textContent, '05 Feb 2025 · Income · Other income');
   assert.equal(rows[0].summary.status.textContent, 'Check details');
   const toggle = {
     expanded: 'false',
@@ -620,20 +620,56 @@ test('completed profiles open their own dashboard without demo balances', async 
 
 test('home shows the trip only for a listed signed-in traveler', async () => {
   let isTripTraveler = true;
+  let flightDate = '2027-03-24';
   const fixture = loadApp(async url => {
     if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true, isTripTraveler }) };
     if (url === '/api/sheets') return { ok: true };
     if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    if (url === '/api/trip-budget') return { ok: true, json: async () => ({ settings: { flightDate } }) };
     throw new Error('unexpected');
   });
   prepareTransactionForm(fixture);
   fixture.context.accountRecords.Budgets = [];
   await fixture.context.refreshGoogleConnection();
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(fixture.dashboard.innerHTML, /Upcoming group trip/);
   assert.match(fixture.dashboard.innerHTML, /href="\/trip-budget"/);
+  assert.match(fixture.dashboard.innerHTML, /24 Mar 2027/);
+  flightDate = '2027-02-30';
+  await fixture.context.refreshGoogleConnection();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(fixture.dashboard.innerHTML, /Trip date unavailable/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /24 Mar 2027/);
   isTripTraveler = false;
   await fixture.context.refreshGoogleConnection();
   assert.doesNotMatch(fixture.dashboard.innerHTML, /Upcoming group trip|href="\/trip-budget"/);
+});
+
+test('calendar dates display day and month names without timezone shifts', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  assert.equal(fixture.context.fmtDate('2025-02-05'), '05 Feb 2025');
+  assert.equal(fixture.context.statementDisplayDate('2025-12-31'), '31 Dec 2025');
+  assert.equal(fixture.context.statementDisplayDate('2025-02-30'), 'Not identified');
+});
+
+test('slow trip loading does not block the dashboard or restore a stale trip card', async () => {
+  let resolveTrip, isTripTraveler = true;
+  const fixture = loadApp(async url => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true, isTripTraveler }) };
+    if (url === '/api/sheets') return { ok: true };
+    if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    if (url === '/api/trip-budget') return new Promise(resolve => { resolveTrip = resolve; });
+    throw new Error('unexpected');
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.dashboard.innerHTML, /Loading trip date/);
+  isTripTraveler = false;
+  await fixture.context.refreshGoogleConnection();
+  resolveTrip({ ok: true, json: async () => ({ settings: { flightDate: '2027-03-24' } }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Upcoming group trip|24 Mar 2027/);
 });
 
 test('production account hides the development banner but retains unconfirmed save warnings', () => {

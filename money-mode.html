@@ -710,7 +710,15 @@ function recordCheckin(type){
   state.lastUpdate=new Date().toISOString();state.xp+=10;
   render();toast("Check-in complete. +10 XP");
 }
-function fmtDate(s){return new Date(s+"T12:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric"})}
+function calendarDate(value){
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+  var date=new Date(value+"T00:00:00Z");
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value?date:null;
+}
+function fmtDate(value){
+  var date=calendarDate(value);
+  return date?new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(date):"Date unavailable";
+}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 var toastTimer=null;
 function toast(s){var t=document.getElementById("toast");t.textContent=s;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show")},2400)}
@@ -729,7 +737,7 @@ function groupedTransactions(rows,renderRow){
     var heading="";
     if(tx.date!==lastDate){
       lastDate=tx.date;
-      var label=new Date(tx.date+"T12:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
+      var label=fmtDate(tx.date);
       heading='<h3 class="transaction-date">'+esc(label)+'</h3>';
     }
     return heading+renderRow(tx);
@@ -893,11 +901,11 @@ function renderProfile(m){
   m.innerHTML=
   header("Your settings","Profile &amp; preferences","How InBalance addresses you and which currency it uses.")+
   '<div class="grid two"><div class="card"><h3 style="margin-top:0">Personal profile</h3><div class="formgrid"><div class="field full"><label for="pname">Display name</label><input id="pname" value="'+esc(state.name)+'"></div><div class="field"><label for="pageAge">Age</label><input id="pageAge" type="number" min="0" value="'+state.profile.age+'"></div><div class="field"><label for="poccupation">Occupation</label><select id="poccupation">'+occupations.map(function(x){return '<option '+(x===state.profile.occupation?"selected":"")+'>'+x+'</option>'}).join("")+'</select></div><div class="field"><label for="pcountry">Country</label><select id="pcountry"><option '+(state.country==="Trinidad & Tobago"?"selected":"")+'>Trinidad &amp; Tobago</option><option '+(state.country==="United States"?"selected":"")+'>United States</option></select></div><div class="field"><label for="pcurrency">Currency</label><select id="pcurrency"><option value="TTD" '+(state.currency==="TTD"?"selected":"")+'>TTD, Trinidad &amp; Tobago Dollar</option><option value="USD" '+(state.currency==="USD"?"selected":"")+'>USD, US Dollar</option></select></div><div class="field full"><label for="pincome">Monthly net income (optional)</label><input id="pincome" type="number" min="0" value="'+state.profile.monthlyIncome+'"></div></div><button class="btn" style="margin-top:16px" onclick="saveProfile()">Save profile</button></div>'+
-  '<div class="card"><h3 style="margin-top:0">Accountability</h3><p class="muted" style="font-size:13.5px">Review your balances and budgets regularly to keep them up to date.</p><div class="notice">Last update: '+new Date(state.lastUpdate).toLocaleString()+'</div><label class="checkrow" style="margin-top:8px"><input type="checkbox" checked id="reminder"> Remind me to review my finances</label><div class="field" style="margin-top:10px"><label for="reminderTime">Preferred reminder time</label><input type="time" value="20:00" id="reminderTime"></div><p class="fineprint">Reminders are a preference in this version. Push notifications are not connected.</p><button class="btn secondary small" onclick="toast(\'Reminder preference saved.\')">Save reminder preferences</button></div></div>'+
+  '<div class="card"><h3 style="margin-top:0">Accountability</h3><p class="muted" style="font-size:13.5px">Review your balances and budgets regularly to keep them up to date.</p><div class="notice">Last update: '+new Date(state.lastUpdate).toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})+'</div><label class="checkrow" style="margin-top:8px"><input type="checkbox" checked id="reminder"> Remind me to review my finances</label><div class="field" style="margin-top:10px"><label for="reminderTime">Preferred reminder time</label><input type="time" value="20:00" id="reminderTime"></div><p class="fineprint">Reminders are a preference in this version. Push notifications are not connected.</p><button class="btn secondary small" onclick="toast(\'Reminder preference saved.\')">Save reminder preferences</button></div></div>'+
   '<div class="card" style="margin-top:14px"><h3 style="margin-top:0">Your data</h3><p class="muted" style="font-size:13.5px">The demo uses fictional data. Changes reset on reload and do not connect to a bank.</p><button class="btn ghost small" onclick="askReset()">Reset demo</button></div>';
 }
 
-var accountRecords=null,accountPage="home",accountIsAdmin=false,accountIsTripTraveler=false,accountImportRecoveryPending=false,accountImportRecoveryNeedsReview=false,accountTxRequestId=null,accountTxExpected=null,accountBudgetRequestId=null,accountBudgetExpected=null,accountBalanceRequestId=null,accountBalanceExpected=null,accountGoalRequestId=null,accountGoalExpected=null,accountTxSaving=false,accountWriteBlocked=false,privacyPolicyVersion=null,statementImportState=null,statementImportBusy=false,statementImportMessage="";
+var accountRecords=null,accountPage="home",accountIsAdmin=false,accountIsTripTraveler=false,accountTripSettings=null,accountTripLoading=false,accountTripGeneration=0,accountImportRecoveryPending=false,accountImportRecoveryNeedsReview=false,accountTxRequestId=null,accountTxExpected=null,accountBudgetRequestId=null,accountBudgetExpected=null,accountBalanceRequestId=null,accountBalanceExpected=null,accountGoalRequestId=null,accountGoalExpected=null,accountTxSaving=false,accountWriteBlocked=false,privacyPolicyVersion=null,statementImportState=null,statementImportBusy=false,statementImportMessage="";
 function isProduction(){return document.documentElement&&document.documentElement.dataset.deployment==="production"}
 function pendingTransactionKey(records){return "moneyMode.pendingTransaction."+records.Profile[0].id}
 function checkPendingTransaction(records){
@@ -911,7 +919,7 @@ function checkPendingTransaction(records){
     return !!pending;
   }catch(error){return true}
 }
-function tripFlightCountdown(){var now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate()),flight=new Date(2027,2,24),days=Math.ceil((flight-today)/86400000);return days>0?'Miami flight in '+days+' days':days===0?'Miami flight is today':'Florida trip has started'}
+function tripFlightCountdown(value){var flight=calendarDate(value);if(!flight)return "Trip date unavailable";var now=new Date(),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.ceil((flight.getTime()-today)/86400000);return days>0?'Miami flight in '+days+' days':days===0?'Miami flight is today':'Florida trip has started'}
 function renderAccountDashboard(records){
   var profile=records.Profile[0],month=monthKey();
   var transactions=records.Transactions,assets=records.Assets,liabilities=records.Liabilities,receivables=records.Receivables,repayments=records.Repayments;
@@ -949,7 +957,7 @@ function renderAccountDashboard(records){
   accountWriteBlocked=checkPendingTransaction(records);accountRecords=records;
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Your money at a glance","What's good, "+esc(profile.name)+"?","Your money. Your plan. · "+esc(profile.currency),'<div class="top-actions"><button class="btn" onclick="openAccountTransaction()" '+(accountWriteBlocked?'disabled':'')+'>+ Add transaction</button><button class="btn ghost small" onclick="signOutGoogle()">Sign out</button></div>')+
-    (accountIsTripTraveler?'<section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;background:#edf4fc"><div><div class="eyebrow">Upcoming group trip</div><strong style="display:block;margin-top:3px">Florida &amp; Royal Caribbean 2027</strong><span class="muted" style="font-size:13px">'+tripFlightCountdown()+' · March 24–April 4</span></div><a class="btn secondary small" href="/trip-budget">View trip budget</a></section>':'')+
+    (accountIsTripTraveler?'<section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;background:#edf4fc"><div><div class="eyebrow">Upcoming group trip</div><strong style="display:block;margin-top:3px">Florida &amp; Royal Caribbean 2027</strong><span class="muted" style="font-size:13px">'+(accountTripLoading?'Loading trip date…':accountTripSettings&&calendarDate(accountTripSettings.flightDate)?tripFlightCountdown(accountTripSettings.flightDate)+' · '+fmtDate(accountTripSettings.flightDate):'Trip date unavailable')+'</span></div><a class="btn secondary small" href="/trip-budget">View trip budget</a></section>':'')+
     (accountWriteBlocked?'<div class="notice" style="margin-bottom:14px">A previous save could not be confirmed. '+(accountImportRecoveryPending&&!accountImportRecoveryNeedsReview?'Check again in a few minutes. <button class="btn ghost small" type="button" onclick="refreshGoogleConnection()">Check again</button>':'Check your Sheet and contact support at info@gopetranelle.com before adding another.')+'</div>':"")+
     '<div class="grid stats">'+stat("Net worth",amount(net),owed?"Assets and money owed less liabilities":"Assets less liabilities")+stat("Income this month",amount(income),"Recorded this month","positive")+stat("Expenses this month",amount(expense),"Recorded this month","negative")+stat("Net cash flow",amount(cashflow),"Income and repayments less expenses",cashflow>=0?"positive":"negative")+'</div>'+
     '<section class="card" style="margin-bottom:14px"><div class="section-title"><div><div class="eyebrow">Your financial position</div><h3 style="margin:3px 0 0">Savings &amp; loans</h3></div><button class="btn ghost small" onclick="goAccount(\'networth\')">View net worth</button></div><div class="grid two" style="margin-top:6px"><div><div class="stat-label">Savings &amp; assets</div><div class="stat-value positive" style="font-size:23px">'+amount(assetTotal)+'</div>'+(owed?'<div class="stat-foot">Includes money owed to you</div>':'')+'<button class="btn small" style="margin-top:10px" onclick="openAccountBalance(\'savings\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add savings balance</button></div><div><div class="stat-label">Loans &amp; debt</div><div class="stat-value" style="font-size:23px">'+amount(liabilityTotal)+'</div><div class="stat-foot">'+liabilities.length+' balances recorded</div><button class="btn secondary small" style="margin-top:10px" onclick="openAccountBalance(\'loan\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add current loan</button></div></div></section>'+
@@ -982,7 +990,7 @@ function setAccountNavigation(active){
   if(toggle)toggle.classList.remove("hide");
 }
 function hideAccountNavigation(){
-  accountIsAdmin=false;accountIsTripTraveler=false;
+  accountIsAdmin=false;accountIsTripTraveler=false;accountTripSettings=null;accountTripLoading=false;accountTripGeneration++;
   closeAccountMenu();
   var nav=document.getElementById("accountNav"),mobile=document.getElementById("accountMobileNav"),toggle=document.getElementById("accountMenuToggle");
   if(nav){nav.classList.add("hide");nav.innerHTML=""}
@@ -1110,7 +1118,7 @@ function statementMoney(value,currency){
   return esc(currency||"")+" "+(negative?"-":"")+(amount/100n).toLocaleString()+"."+String(amount%100n).padStart(2,"0");
 }
 function statementDisplayDate(value){
-  return /^\d{4}-\d{2}-\d{2}$/.test(value||"")?value.split("-").reverse().join("/"):"Not identified";
+  return calendarDate(value)?fmtDate(value):"Not identified";
 }
 function statementAmountInput(value){
   if(!Number.isSafeInteger(value))return "";
@@ -1223,7 +1231,7 @@ function renderStatementImportReview(){
       '<td data-label="Type"><select data-field="type" aria-label="Transaction type" onchange="updateStatementType(this)"><option value="" '+(!row.type?'selected':'')+'>Choose</option><option value="income" '+(row.type==="income"?'selected':'')+'>Income</option><option value="expense" '+(row.type==="expense"?'selected':'')+'>Expense</option></select></td>'+
       '<td data-label="Category"><select data-field="category" aria-label="Transaction category" '+(!row.type?'disabled':'')+'>'+statementCategoryOptions(row.type,row.category)+'</select></td>'+
       '<td data-label="Original amount"><label class="statement-amount muted"><span>'+esc(row.originalCurrency)+'</span><input data-field="amount" type="number" min=".01" step=".01" aria-label="Original transaction amount" value="'+esc(statementAmountInput(row.amountMinor))+'"></label></td>'+
-      (showExchangeRate?'<td data-label="Exchange rate">'+(row.exchangeRate?esc(row.originalCurrency+' '+row.exchangeRate+' '+row.profileCurrency+' · '+(row.rateDate||"rate date unavailable")):"—")+'</td>':'')+
+      (showExchangeRate?'<td data-label="Exchange rate">'+(row.exchangeRate?esc(row.originalCurrency+' '+row.exchangeRate+' '+row.profileCurrency+' · '+(row.rateDate?statementDisplayDate(row.rateDate):"rate date unavailable")):"—")+'</td>':'')+
       '<td data-label="Converted amount">'+statementMoney(row.profileAmountMinor,row.profileCurrency)+'</td>'+
       '<td data-label="Duplicate status"><strong>'+esc(statementDuplicateLabel(duplicate.status))+'</strong>'+(duplicate.status!=="new"&&duplicate.reason?'<br><span class="muted">'+esc(duplicate.reason)+'</span>':'')+(duplicate.status==="exact-duplicate"?'<label class="statement-review-check"><input data-field="duplicateOverride" type="checkbox" '+(row.duplicateOverride?'checked':'')+'> Import exact match anyway</label>':'')+'</td>'+
       '<td data-label="Review note">'+(attention?(row.reviewReason?'<details class="statement-review-reason"><summary>Check details</summary><small class="muted">'+esc(row.reviewReason)+'</small></details>':'Check details'):"Ready")+'</td></tr>';
@@ -1680,6 +1688,14 @@ async function acceptPrivacyNotice(event){
   finally{button.disabled=false}
 }
 function googleSignInAction(){return '<a class="google-signin" href="/api/auth/start"><span class="google-signin-mark" aria-hidden="true">G</span>Continue with Google</a>'}
+async function loadAccountTrip(generation){
+  var settings=null;
+  try{var response=await fetch("/api/trip-budget",{credentials:"same-origin",cache:"no-store"});if(!response.ok)throw new Error("trip unavailable");var trip=await response.json();if(!trip.settings||!calendarDate(trip.settings.flightDate))throw new Error("trip date unavailable");settings=trip.settings}
+  catch(problem){settings=null}
+  if(generation!==accountTripGeneration||!accountIsTripTraveler)return;
+  accountTripSettings=settings;accountTripLoading=false;
+  if(accountPage==="home"&&accountRecords)renderAccountDashboard(accountRecords);
+}
 async function refreshGoogleConnection(){
   var status=document.getElementById("googleConnectionStatus"),actions=document.getElementById("googleConnectionActions"),loader=document.getElementById("connectionLoader");
   if(!status||!actions)return;
@@ -1693,6 +1709,7 @@ async function refreshGoogleConnection(){
     if(!status.isConnected)return;
     accountIsAdmin=session.authenticated===true&&session.isAdmin===true;
     accountIsTripTraveler=session.authenticated===true&&session.isTripTraveler===true;
+    accountTripSettings=null;accountTripLoading=false;var tripGeneration=++accountTripGeneration;
     if(!session.authenticated){
       status.textContent=authCallback==="failed"?"Google sign-in was not completed. Try again.":"Not connected to Google.";
       actions.innerHTML=googleSignInAction();
@@ -1728,7 +1745,8 @@ async function refreshGoogleConnection(){
       status.textContent="Google account connected. Finish setting up your profile.";
       actions.innerHTML='<form onsubmit="saveOnboarding(event)"><div class="formgrid"><div class="field full"><label for="onboardName">Name</label><input id="onboardName" maxlength="100" required></div><div class="field"><label for="onboardAge">Age</label><input id="onboardAge" type="number" min="0" max="120" step="1" required></div><div class="field"><label for="onboardOccupation">Occupation</label><input id="onboardOccupation" maxlength="100" required></div><div class="field"><label for="onboardCountry">Country</label><select id="onboardCountry"><option value="Trinidad &amp; Tobago">Trinidad &amp; Tobago</option><option value="United States">United States</option></select></div><div class="field"><label for="onboardCurrency">Currency</label><select id="onboardCurrency"><option value="TTD">TTD</option><option value="USD">USD</option></select></div><div class="field"><label for="onboardHousing">Housing</label><select id="onboardHousing"><option value="rent">Rent</option><option value="own">Own</option></select></div><div class="field"><label for="onboardIncome">Monthly net income (optional)</label><input id="onboardIncome" type="number" min="0" step=".01"></div></div><p class="muted" id="onboardError" role="status"></p><div class="actions"><button type="button" class="btn ghost small" onclick="signOutGoogle()">Sign out</button><button type="submit" class="btn small" id="onboardSave">Finish setup</button></div></form>';
     }else{
-      accountPage="home";renderAccountDashboard(result.records);
+      accountPage="home";accountTripLoading=accountIsTripTraveler;renderAccountDashboard(result.records);
+      if(accountIsTripTraveler)loadAccountTrip(tripGeneration);
     }
   }catch(error){if(status.isConnected){status.textContent="Your account is unavailable. Check your connection or contact support at info@gopetranelle.com.";actions.innerHTML=googleSignInAction()}}
   finally{loader.hidden=true}

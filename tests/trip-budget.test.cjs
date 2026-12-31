@@ -1,7 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const defaults = require('../server/trip-budget-defaults.cjs');
 const { summarizeTripBudget, validateTripBudget } = require('../server/trip-budget.cjs');
+const { createTripBudgetStore } = require('../server/trip-budget-store.cjs');
 
 test('initial trip estimate matches the supplied total and contingency', () => {
   const summary = summarizeTripBudget(defaults.settings, defaults.items);
@@ -46,4 +50,44 @@ test('trip budget validation rejects duplicate IDs, invalid basis, and excess am
   assert.equal(validateTripBudget({ ...base, items: [{ ...item, basis: 'unknown' }] }), null);
   assert.equal(validateTripBudget({ ...base, items: [{ ...item, amountCents: Number.MAX_SAFE_INTEGER }] }), null);
   assert.equal(validateTripBudget({ ...base, travelerCount: 0 }), null);
+});
+
+test('trip dates are read as calendar strings directly from PostgreSQL', async () => {
+  let query;
+  const store = createTripBudgetStore({ query: async sql => {
+    if (sql.includes('trip_budget_settings')) {
+      query = sql;
+      return { rows: [{ trip_id: 'trip', start_date: '2027-03-24', flight_date: '2027-03-24', cruise_start: '2027-03-26', cruise_end: '2027-04-03', traveler_count: 3, exchange_rate: 6.8, contingency_percent: 20 }] };
+    }
+    return { rows: [] };
+  } });
+  const result = await store.getTripBudget();
+  assert.match(query, /TO_CHAR\(start_date, 'YYYY-MM-DD'\)/);
+  assert.match(query, /TO_CHAR\(flight_date, 'YYYY-MM-DD'\)/);
+  assert.equal(result.settings.startDate, '2027-03-24');
+  assert.equal(result.settings.cruiseEnd, '2027-04-03');
+});
+
+test('trip page displays dates with month names and rejects invalid dates', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'trip-budget.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\n\s*loadBudget\(\);\s*$/, '');
+  const elements = new Map();
+  const document = { getElementById(id) {
+    if (!elements.has(id)) elements.set(id, { innerHTML: '', textContent: '', classList: { add() {}, remove() {} } });
+    return elements.get(id);
+  } };
+  const context = vm.createContext({ document, Intl, Date, Number, Math, fetch: async () => ({ ok: true, json: async () => ({ settings: { ...defaults.settings, flightDate: '2027-02-30' }, items: [] }) }) });
+  vm.runInContext(script, context);
+  context.budget = { settings: defaults.settings, items: defaults.items, canEdit: false };
+  context.render();
+  assert.match(elements.get('tripMeta').textContent, /24 Mar 2027/);
+  assert.match(elements.get('flightDetails').textContent, /24 Mar 2027/);
+  assert.equal(elements.get('departureDate').textContent, '24 Mar 2027');
+  assert.match(elements.get('cruiseDates').textContent, /26 Mar 2027 – 03 Apr 2027/);
+  assert.match(elements.get('itemsBody').innerHTML, /24–26 Mar/);
+  assert.equal(context.formatTripLabel('03/04/2027'), '03/04/2027');
+  await context.loadBudget();
+  assert.equal(elements.get('tripMeta').textContent, 'Trip dates unavailable');
+  assert.equal(elements.get('countdownValue').textContent, '—');
+  assert.match(elements.get('itemsBody').innerHTML, /Trip dates are unavailable/);
 });
