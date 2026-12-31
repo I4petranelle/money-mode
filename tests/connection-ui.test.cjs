@@ -230,6 +230,7 @@ test('statement review presents a compact heading and select-all control', () =>
   fixture.context.setAccountNavigation = () => {};
   fixture.context.changeStatementReviewPage = () => {};
   fixture.context.updateStatementSelectionSummary = () => {};
+  fixture.context.accountRecords = { Profile: [{ currency: 'TTD' }] };
   fixture.context.statementImportState = { review: {
     statement: { statementPeriod: {}, currency: 'TTD' }, validation: { errors: [], valid: true },
     transactions: [{
@@ -248,6 +249,12 @@ test('statement review presents a compact heading and select-all control', () =>
   assert.doesNotMatch(fixture.dashboard.innerHTML, /data-field="reviewed"/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /No matching transaction was found/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /Transactions to review/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Exchange rate/);
+  assert.match(fixture.dashboard.innerHTML, /Converted amount/);
+  fixture.context.accountRecords.Profile[0].currency = 'USD';
+  fixture.context.renderStatementImportReview();
+  assert.match(fixture.dashboard.innerHTML, /<th scope="col">Exchange rate<\/th>/);
+  assert.match(fixture.dashboard.innerHTML, /<td data-label="Exchange rate">/);
 });
 
 function prepareStatementApproval(confirm) {
@@ -278,7 +285,7 @@ function prepareStatementApproval(confirm) {
   fixture.elements.statementImportApprove = { disabled: false };
   fixture.elements.statementImportDate = { value: '2025-02-05' };
   fixture.context.document.createElement = () => ({ setAttribute() {} });
-  fixture.dashboard.insertBefore = () => {};
+  fixture.dashboard.insertBefore = node => { fixture.resultNode = node; };
   fixture.context.postStatementImport = async (url, body) => {
     calls.push({ url, body });
     if (url.endsWith('/review')) {
@@ -294,7 +301,7 @@ function prepareStatementApproval(confirm) {
       return { review: updated };
     }
     savedIds = body.edits.filter(edit => edit.selected).map(edit => edit.id);
-    return { result: { savedIds, saved: savedIds.length, skipped: 0, excluded: body.edits.length - savedIds.length, warnings: 0 } };
+    return { result: { savedIds, saved: savedIds.length, skipped: 0, excluded: body.edits.length - savedIds.length, warnings: 2 } };
   };
   return { fixture, review, calls, prompts };
 }
@@ -320,6 +327,8 @@ test('import without review confirms first and excludes duplicate warnings', asy
     [true, false, false], [false, false, false], [false, false, false]
   ]);
   assert.equal(approval.expectedDuplicates[0].status, 'new');
+  assert.match(fixture.resultNode.innerHTML, /Saved 1 transaction\. Excluded 2\./);
+  assert.doesNotMatch(fixture.resultNode.innerHTML, /warning|refreshed|skipped/i);
 });
 
 test('canceling import confirmation never approves or records review', async () => {
