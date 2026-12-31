@@ -83,6 +83,8 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.context.setStatementImportProgress = () => {};
   fixture.context.renderStatementImportUpload();
   assert.match(fixture.dashboard.innerHTML, /Detect automatically/);
+  assert.match(fixture.dashboard.innerHTML, /<label for="statementBank">Select your Bank<\/label>/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /If the bank name is an image/);
   assert.match(fixture.dashboard.innerHTML, /src="\/republic-bank-logo\.jpg"/);
   assert.equal(fixture.elements.statementBankBrand.hidden, true);
   fixture.elements.statementBank.value = 'republic-bank-tt';
