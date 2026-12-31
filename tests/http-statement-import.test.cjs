@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { Readable } = require('node:stream');
 const test = require('node:test');
-const { createStatementUploadHandler, createStatementReviewHandler, createStatementApproveHandler, MAX_PDF_BYTES } = require('../server/http-statement-import.cjs');
+const { createStatementImportHandler, createStatementUploadHandler, createStatementReviewHandler, createStatementApproveHandler, MAX_PDF_BYTES, MAX_JSON_BYTES } = require('../server/http-statement-import.cjs');
 const { PRIVACY_VERSION } = require('../server/privacy-policy.cjs');
 
 function response() {
@@ -106,6 +106,34 @@ test('review accepts valid bounded payloads larger than one mebibyte', async () 
   const res = response();
   await handler(request({ token: { ciphertext: 'x'.repeat(1100000) }, edits: [] }), res);
   assert.equal(res.statusCode, 200);
+});
+
+test('dynamic import routes accept bounded raw JSON and reject unknown actions', async () => {
+  const deps = dependencies();
+  const handler = createStatementImportHandler(deps);
+  for (const action of ['review', 'approve']) {
+    const req = request(Buffer.from(JSON.stringify({ token: { ciphertext: 'encrypted' }, edits: [], ...(action === 'approve' ? { confirmation: true } : {}) })));
+    req.query = { action };
+    const res = response();
+    await handler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(deps.calls.find(call => call[0] === action)[1].subject, 'user-one');
+  }
+  const malformed = request(Buffer.from('{'));
+  malformed.query = { action: 'review' };
+  const malformedResponse = response();
+  await handler(malformed, malformedResponse);
+  assert.equal(malformedResponse.statusCode, 409);
+  const oversized = request(Buffer.alloc(MAX_JSON_BYTES + 1, 120));
+  oversized.query = { action: 'review' };
+  const oversizedResponse = response();
+  await handler(oversized, oversizedResponse);
+  assert.equal(oversizedResponse.statusCode, 409);
+  const unknown = request({});
+  unknown.query = { action: 'unknown' };
+  const unknownResponse = response();
+  await handler(unknown, unknownResponse);
+  assert.equal(unknownResponse.statusCode, 404);
 });
 
 test('statement import endpoint errors do not reveal statement or provider details', async () => {

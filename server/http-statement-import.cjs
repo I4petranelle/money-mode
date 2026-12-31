@@ -15,9 +15,28 @@ function setPrivateHeaders(res) {
 
 function parseJsonBody(body) {
   if (typeof body === 'string') {
-    try { return JSON.parse(body); } catch { return null; }
+    try { body = JSON.parse(body); } catch { return null; }
   }
   return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+}
+
+async function readJsonBody(req) {
+  if (req.body != null && !Buffer.isBuffer(req.body)) {
+    if (Buffer.byteLength(typeof req.body === 'string' ? req.body : JSON.stringify(req.body), 'utf8') > MAX_JSON_BYTES) throw new ImportReviewError('Review details are invalid.');
+    return parseJsonBody(req.body);
+  }
+  const declaredSize = Number(req.headers['content-length']);
+  if (Number.isFinite(declaredSize) && declaredSize > MAX_JSON_BYTES) throw new ImportReviewError('Review details are invalid.');
+  const chunks = [];
+  let length = 0;
+  const source = Buffer.isBuffer(req.body) ? [req.body] : req;
+  for await (const chunk of source) {
+    const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += value.length;
+    if (length > MAX_JSON_BYTES) throw new ImportReviewError('Review details are invalid.');
+    chunks.push(value);
+  }
+  return parseJsonBody(Buffer.concat(chunks, length).toString('utf8'));
 }
 
 async function readPdfRequest(req) {
@@ -89,8 +108,8 @@ function createStatementReviewHandler({ auth, origin, readRecords, statementImpo
     if (req.headers.origin !== origin) return res.status(403).json({ error: 'Request rejected.' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
-      const body = parseJsonBody(req.body);
-      if (!body || JSON.stringify(body).length > MAX_JSON_BYTES || Object.keys(body).some(key => !['token', 'edits'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      const body = await readJsonBody(req);
+      if (!body || Object.keys(body).some(key => !['token', 'edits'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
       const review = statementImport.review({ token: body.token, subject: session.google_subject, edits: body.edits, existingTransactions: records.Transactions, profileCurrency: records.Profile[0].currency });
@@ -108,8 +127,8 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
     if (req.headers.origin !== origin) return res.status(403).json({ error: 'Request rejected.' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
-      const body = parseJsonBody(req.body);
-      if (!body || JSON.stringify(body).length > MAX_JSON_BYTES || Object.keys(body).some(key => !['token', 'edits', 'confirmation'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      const body = await readJsonBody(req);
+      if (!body || Object.keys(body).some(key => !['token', 'edits', 'confirmation'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
       const result = await statementImport.approve({
@@ -127,4 +146,20 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
   };
 }
 
-module.exports = { createStatementUploadHandler, createStatementReviewHandler, createStatementApproveHandler, MAX_PDF_BYTES, MAX_JSON_BYTES };
+function createStatementImportHandler(dependencies) {
+  const handlers = {
+    upload: createStatementUploadHandler(dependencies),
+    review: createStatementReviewHandler(dependencies),
+    approve: createStatementApproveHandler(dependencies)
+  };
+  return function handleStatementImport(req, res) {
+    const action = req.query && req.query.action;
+    if (!Object.hasOwn(handlers, action)) {
+      setPrivateHeaders(res);
+      return res.status(404).json({ error: 'Not found.' });
+    }
+    return handlers[action](req, res);
+  };
+}
+
+module.exports = { createStatementImportHandler, createStatementUploadHandler, createStatementReviewHandler, createStatementApproveHandler, MAX_PDF_BYTES, MAX_JSON_BYTES };
