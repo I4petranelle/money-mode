@@ -114,13 +114,13 @@ test('mobile statement pages retain edits and selections across 100 transactions
       type: { value: 'income' }, category: { value: 'Other income' }, amount: { value: '10.00' },
       reviewed: { checked: false }, duplicateOverride: { checked: false }
     };
-    const summary = { description: {}, amount: {}, meta: {}, status: {} };
+    const summary = { description: {}, amount: {}, meta: {}, status: {} }, reviewLabel = {};
     return {
-      fields, summary, classList: makeClassList(), dataset: { importId: String(index), originalCurrency: 'TTD', duplicateStatus: 'new' },
+      fields, summary, reviewLabel, classList: makeClassList(), dataset: { importId: String(index), originalCurrency: 'TTD', duplicateStatus: 'new' },
       querySelector(selector) {
         const field = /^\[data-field="(.+)"\]$/.exec(selector);
         const mobile = /^\[data-mobile="(.+)"\]$/.exec(selector);
-        return field ? fields[field[1]] : mobile ? summary[mobile[1]] : null;
+        return field ? fields[field[1]] : mobile ? summary[mobile[1]] : selector === '[data-review-label]' ? reviewLabel : null;
       },
       scrollIntoView() { this.scrolled = true; }
     };
@@ -139,11 +139,15 @@ test('mobile statement pages retain edits and selections across 100 transactions
   assert.equal(navs[0].elements['[data-page-status]'].textContent, '1–20 of 100');
   rows[0].fields.selected.checked = true;
   rows[0].fields.description.value = 'Edited item';
+  fixture.context.updateStatementMobileSummary(rows[0]);
+  assert.equal(rows[0].reviewLabel.textContent, 'Mark reviewed');
+  assert.equal(rows[0].summary.status.textContent, 'Needs review');
   rows[0].fields.reviewed.checked = true;
   fixture.context.updateStatementMobileSummary(rows[0]);
   assert.equal(rows[0].summary.description.textContent, 'Edited item');
   assert.equal(rows[0].summary.meta.textContent, '05/02/2025 · Income · Other income');
   assert.equal(rows[0].summary.status.textContent, 'Reviewed');
+  assert.equal(rows[0].reviewLabel.textContent, 'Reviewed');
   const toggle = {
     expanded: 'false',
     getAttribute() { return this.expanded; },
@@ -199,6 +203,11 @@ test('select all spans pages without approving reviews or duplicate overrides', 
   fixture.elements.statementSelectAll = {};
   fixture.context.accountRecords = { Profile: [{ currency: 'TTD' }] };
   fixture.context.statementImportState = { review: { transactions: rows.map(row => ({ id: row.dataset.importId, exchangeRate: null })) } };
+  fixture.context.updateStatementSelectionSummary();
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>25<\/dd>/);
+  rows[0].fields.reviewed.checked = true;
+  fixture.context.updateStatementSelectionSummary();
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>24<\/dd>/);
   fixture.context.selectAllStatementRows(true);
   assert.ok(rows.every(row => row.fields.selected.checked));
   assert.equal(rows[24].fields.reviewed.checked, false);
@@ -212,6 +221,7 @@ test('select all spans pages without approving reviews or duplicate overrides', 
   fixture.context.selectAllStatementRows(false);
   assert.ok(rows.every(row => !row.fields.selected.checked));
   assert.equal(fixture.elements.statementSelectAll.indeterminate, false);
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>24<\/dd>/);
 });
 
 test('statement review presents a compact heading and select-all control', () => {
@@ -225,13 +235,17 @@ test('statement review presents a compact heading and select-all control', () =>
     transactions: [{
       id: 'one', date: '2025-02-05', description: 'Item', type: 'income', category: 'Other income',
       amountMinor: 1000, profileAmountMinor: 1000, originalCurrency: 'TTD', profileCurrency: 'TTD',
-      duplicate: { status: 'new' }
+      duplicate: { status: 'new', reason: 'No matching transaction was found.' },
+      requiresReview: true, reviewReason: 'Check & verify'
     }]
   } };
   fixture.context.renderStatementImportReview();
   assert.match(fixture.dashboard.innerHTML, /<h3>Transactions<\/h3>/);
   assert.match(fixture.dashboard.innerHTML, /onchange="selectAllStatementRows\(this.checked\)"> Select all \(1\)/);
   assert.match(fixture.dashboard.innerHTML, /class="btn small" type="button" id="statementImportApprove"/);
+  assert.match(fixture.dashboard.innerHTML, /<summary>Why\?<\/summary><small class="muted">Check &amp; verify<\/small>/);
+  assert.match(fixture.dashboard.innerHTML, /data-review-label>Mark reviewed<\/span>/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /No matching transaction was found/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /Transactions to review/);
 });
 

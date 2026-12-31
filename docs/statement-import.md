@@ -32,7 +32,7 @@ Balances and amounts are represented as integer minor units. The validator requi
 
 Categories are suggestions from categories already present in the application. Unknown or ambiguous descriptions default to the existing `Other` or `Other income` category and require review; transfers/deposits are not automatically treated as salary. Categories and transaction values remain editable.
 
-On small screens, transactions appear in pages of 20 with expandable review details. Select all applies across pages, and edits and selections remain when changing pages. Selecting transactions does not mark them reviewed or override duplicate checks; selected flagged transactions still require individual review.
+On small screens, transactions appear in pages of 20 with expandable review details. Select all applies across pages, and edits and selections remain when changing pages. The awaiting-review count includes flagged rows across all pages, whether selected or not. Selecting transactions does not mark them reviewed or override duplicate checks; selected flagged transactions still require individual review.
 
 ## Currency conversion
 

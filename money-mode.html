@@ -515,6 +515,8 @@ html[data-deployment="production"] .testing-notice{display:none}
 .statement-review-table input:not([type=checkbox]),.statement-review-table select{width:100%;min-width:95px;min-height:36px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:5px 7px;font-size:12px}
 .statement-review-table .statement-description{min-width:190px}
 .statement-review-table .statement-review-check{display:block;white-space:nowrap;margin:3px 0}
+.statement-review-reason summary{color:var(--blue);cursor:pointer;font-size:11px}
+.statement-review-reason small{display:block;margin-top:4px}
 .statement-mobile-toggle,.statement-review-pagination,.statement-mobile-hint{display:none}
 .statement-import-status{margin:10px 0;color:var(--muted);font-size:13px}
 .statement-import-status.error{color:var(--red)}
@@ -1190,8 +1192,8 @@ function renderStatementImportReview(){
       '<td data-label="Original amount"><label class="muted">'+esc(row.originalCurrency)+' <input data-field="amount" type="number" min=".01" step=".01" aria-label="Original transaction amount" value="'+esc(statementAmountInput(row.amountMinor))+'"></label></td>'+
       '<td data-label="Exchange rate">'+(row.exchangeRate?esc(row.originalCurrency+' '+row.exchangeRate+' '+row.profileCurrency+' · '+(row.rateDate||"rate date unavailable")):"—")+'</td>'+
       '<td data-label="Converted amount">'+statementMoney(row.profileAmountMinor,row.profileCurrency)+'</td>'+
-      '<td data-label="Duplicate status"><strong>'+esc(statementDuplicateLabel(duplicate.status))+'</strong><br><span class="muted">'+esc(duplicate.reason||"")+'</span>'+(duplicate.status==="exact-duplicate"?'<label class="statement-review-check"><input data-field="duplicateOverride" type="checkbox" '+(row.duplicateOverride?'checked':'')+'> Import exact match anyway</label>':'')+'</td>'+
-      '<td data-label="Review status">'+(attention?'<span class="badge">'+(row.requiresReview?"Needs review":"Duplicate warning")+'</span><label class="statement-review-check"><input data-field="reviewed" type="checkbox" '+(row.reviewed?'checked':'')+'> Reviewed</label><small class="muted">'+esc(row.reviewReason||"")+'</small>':"Ready")+'</td></tr>';
+      '<td data-label="Duplicate status"><strong>'+esc(statementDuplicateLabel(duplicate.status))+'</strong>'+(duplicate.status!=="new"&&duplicate.reason?'<br><span class="muted">'+esc(duplicate.reason)+'</span>':'')+(duplicate.status==="exact-duplicate"?'<label class="statement-review-check"><input data-field="duplicateOverride" type="checkbox" '+(row.duplicateOverride?'checked':'')+'> Import exact match anyway</label>':'')+'</td>'+
+      '<td data-label="Review status">'+(attention?'<label class="statement-review-check"><input data-field="reviewed" type="checkbox" '+(row.reviewed?'checked':'')+'> <span data-review-label>'+(row.reviewed?'Reviewed':'Mark reviewed')+'</span></label>'+(row.reviewReason?'<details class="statement-review-reason"><summary>Why?</summary><small class="muted">'+esc(row.reviewReason)+'</small></details>':''):"Ready")+'</td></tr>';
   }).join("");
   dashboard.innerHTML=header("Transactions","Review statement","Only selected transactions are saved after approval.",'<button class="btn ghost small" aria-label="Back to transactions" onclick="cancelStatementImport()">Back</button>')+
     '<section class="card statement-import-card"><div class="badge">Republic Bank Limited · experimental / sample-tested</div>'+(statement.bankIdentification==="user-selected"?'<p class="statement-import-status">Bank selected manually; review each transaction.</p>':'')+'<dl class="statement-import-summary"><div><dt>Statement period</dt><dd>'+esc(statementDisplayDate(statement.statementPeriod.startDate))+' – '+esc(statementDisplayDate(statement.statementPeriod.endDate))+'</dd></div><div><dt><label for="statementImportDate">Statement date</label></dt><dd><input id="statementImportDate" type="date" value="'+esc(statement.statementDate||"")+'"></dd></div><div><dt>Currency</dt><dd>'+esc(statement.currency||"Not identified")+'</dd></div><div><dt>Transactions</dt><dd>'+review.transactions.length+'</dd></div><div><dt>Opening balance</dt><dd>'+statementMoney(statement.openingBalanceMinor,statement.currency)+'</dd></div><div><dt>Credits</dt><dd>'+statementMoney(statement.totalCreditsMinor,statement.currency)+'</dd></div><div><dt>Debits</dt><dd>'+statementMoney(statement.totalDebitsMinor,statement.currency)+'</dd></div><div><dt>Closing balance</dt><dd>'+statementMoney(statement.closingBalanceMinor,statement.currency)+'</dd></div></dl><p class="statement-import-status" role="status">Balance validation: <strong>'+(validation.valid?"Passed":"Needs attention")+'</strong></p>'+(errors?'<ul class="statement-validation-errors">'+errors+'</ul>':'')+'</section>'+
@@ -1211,6 +1213,8 @@ function toggleStatementMobileRow(button){
 function updateStatementMobileSummary(row){
   var description=row.querySelector('[data-field="description"]').value,date=row.querySelector('[data-field="date"]').value,type=row.querySelector('[data-field="type"]').value,category=row.querySelector('[data-field="category"]').value;
   var amount=statementInputMinor(row.querySelector('[data-field="amount"]').value),reviewed=row.querySelector('[data-field="reviewed"]'),status=[];
+  var reviewLabel=row.querySelector('[data-review-label]');
+  if(reviewLabel&&reviewed)reviewLabel.textContent=reviewed.checked?"Reviewed":"Mark reviewed";
   if(row.dataset.duplicateStatus!=="new")status.push(statementDuplicateLabel(row.dataset.duplicateStatus));
   if(reviewed)status.push(reviewed.checked?"Reviewed":"Needs review");
   if(!status.length)status.push("Ready");
@@ -1257,17 +1261,18 @@ function updateStatementSelectionSummary(){
   if(!summary)return;
   var selected=0,income=0n,expense=0n,flagged=0,unconverted=0;
   rows.forEach(function(row){
+    var reviewed=row.querySelector('[data-field="reviewed"]');
+    if(reviewed&&!reviewed.checked)flagged++;
     if(!row.querySelector('[data-field="selected"]').checked)return;
     selected++;
     var type=row.querySelector('[data-field="type"]').value,amount=statementInputMinor(row.querySelector('[data-field="amount"]').value),reviewRow=statementImportState.review.transactions.find(function(item){return item.id===row.dataset.importId}),converted=amount==null?null:statementConvertMinor(amount,reviewRow&&reviewRow.exchangeRate);
     if(converted==null)unconverted++;
     else if(type==="income")income+=BigInt(converted);
     else if(type==="expense")expense+=BigInt(converted);
-    if(row.querySelector('[data-field="reviewed"]')&&!row.querySelector('[data-field="reviewed"]').checked)flagged++;
   });
   var selectAll=document.getElementById("statementSelectAll");
   if(selectAll){selectAll.disabled=!rows.length;selectAll.checked=rows.length>0&&selected===rows.length;selectAll.indeterminate=selected>0&&selected<rows.length}
-  summary.innerHTML='<div><dt>Selected</dt><dd>'+selected+'</dd></div><div><dt>Excluded</dt><dd>'+Math.max(0,rows.length-selected)+'</dd></div><div><dt>Needs review</dt><dd>'+flagged+'</dd></div><div><dt>Selected income / expenses</dt><dd>'+statementMoney(income,accountRecords.Profile[0].currency)+' / '+statementMoney(expense,accountRecords.Profile[0].currency)+'</dd></div><div><dt>Without a rate</dt><dd>'+unconverted+'</dd></div>';
+  summary.innerHTML='<div><dt>Selected</dt><dd>'+selected+'</dd></div><div><dt>Excluded</dt><dd>'+Math.max(0,rows.length-selected)+'</dd></div><div><dt>Awaiting review</dt><dd>'+flagged+'</dd></div><div><dt>Selected income / expenses</dt><dd>'+statementMoney(income,accountRecords.Profile[0].currency)+' / '+statementMoney(expense,accountRecords.Profile[0].currency)+'</dd></div><div><dt>Without a rate</dt><dd>'+unconverted+'</dd></div>';
 }
 function collectStatementEdits(){
   return Array.from(document.querySelectorAll("#statementImportRows tr")).map(function(row){
