@@ -43,6 +43,21 @@ test('demo activity rows show amounts without array contents or unintended contr
   }
 });
 
+test('demo goals and income options do not offer money owed tracking', () => {
+  const { context, elements } = loadApp();
+  const page = { innerHTML: '' };
+  context.renderGoals(page);
+  assert.match(page.innerHTML, /Your goals/);
+  assert.doesNotMatch(page.innerHTML, /money owed|openOwed|openRepay/i);
+  context.renderRewards(page);
+  assert.doesNotMatch(page.innerHTML, /Money recovered|owed to you/i);
+  let modal = '';
+  context.openModal = content => { modal = content; };
+  elements.txAmount = { focus() {} };
+  context.openTransaction('income');
+  assert.doesNotMatch(modal, /Money owed received/);
+});
+
 test('demo filters retain date groups and distinguish years', () => {
   const { context, elements } = loadApp();
   context.state.transactions = [

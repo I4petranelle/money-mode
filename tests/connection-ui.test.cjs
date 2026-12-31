@@ -462,6 +462,7 @@ test('completed profiles open their own dashboard without demo balances', async 
   assert.doesNotMatch(fixture.dashboard.innerHTML, /36,800|5,550|Alex/);
   assert.match(fixture.dashboard.innerHTML, /Add savings balance/);
   assert.match(fixture.dashboard.innerHTML, /Add current loan/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /money owed/i);
 });
 
 test('production account hides the development banner but retains unconfirmed save warnings', () => {
@@ -498,6 +499,7 @@ test('account dashboard calculates cash flow and net worth from Sheet records', 
   assert.match(fixture.dashboard.innerHTML, /\$ 1,000\.00/);
   assert.match(fixture.dashboard.innerHTML, /\$ 950\.00/);
   assert.match(fixture.dashboard.innerHTML, /\$ 350\.00/);
+  assert.match(fixture.dashboard.innerHTML, /Includes money owed to you/);
   assert.match(fixture.dashboard.innerHTML, /90%/);
   assert.match(fixture.dashboard.innerHTML, /TTD/);
 });
@@ -553,7 +555,7 @@ test('account sections have separate pages and budget totals use current records
     '.notice': '<aside>Testing notice</aside>'
   };
   fixture.dashboard.querySelector = selector => ({ outerHTML: sections[selector] });
-  for (const [page, heading] of [['budget', 'Your budgets'], ['networth', 'Your net worth'], ['goals', 'Goals &amp; money owed'], ['dashboard', 'Your money, in focus']]) {
+  for (const [page, heading] of [['budget', 'Your budgets'], ['networth', 'Your net worth'], ['goals', 'Goals'], ['dashboard', 'Your money, in focus']]) {
     fixture.context.goAccount(page);
     assert.match(fixture.dashboard.innerHTML, new RegExp(heading));
     assert.match(fixture.accountNav.innerHTML, new RegExp(`aria-current="page" onclick="goAccount\\('${page}'\\)"`));
@@ -562,6 +564,12 @@ test('account sections have separate pages and budget totals use current records
       assert.match(fixture.dashboard.innerHTML, /\$ 100\.00/);
       assert.match(fixture.dashboard.innerHTML, /\$ 25\.00/);
       assert.match(fixture.dashboard.innerHTML, /\$ 75\.00/);
+    }
+    if (page === 'goals') {
+      assert.match(fixture.dashboard.innerHTML, /Goal controls/);
+      assert.doesNotMatch(fixture.dashboard.innerHTML, /money owed|owed back/i);
+      assert.match(fixture.accountNav.innerHTML, /aria-label="Goals"/);
+      assert.doesNotMatch(fixture.accountNav.innerHTML, /money owed/i);
     }
   }
 });
