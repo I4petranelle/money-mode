@@ -85,6 +85,18 @@ test('trip page displays dates with month names and rejects invalid dates', asyn
   assert.equal(elements.get('departureDate').textContent, '24 Mar 2027');
   assert.match(elements.get('cruiseDates').textContent, /26 Mar 2027 – 03 Apr 2027/);
   assert.match(elements.get('itemsBody').innerHTML, /24–26 Mar/);
+  assert.doesNotMatch(elements.get('summary').innerHTML, /Individual preferences/);
+  assert.match(elements.get('summary').innerHTML, /USD \$5,109\.00/);
+  assert.match(elements.get('itemsBody').innerHTML, /Individual preferences/);
+  assert.match(elements.get('currencyTotals').innerHTML, /Each with buffer in USD/);
+  const flightDays = context.flightDays;
+  for (const [days, title, value] of [[2, 'Miami, here we come!', '2 days'], [1, 'Miami, here we come!', '1 day'], [0, 'It’s flight day!', 'Today'], [-1, 'Your Miami flight has departed', 'Departed']]) {
+    context.flightDays = () => days;
+    context.render();
+    assert.equal(elements.get('countdownTitle').textContent, title);
+    assert.equal(elements.get('countdownValue').textContent, value);
+  }
+  context.flightDays = flightDays;
   assert.equal(context.formatTripLabel('03/04/2027'), '03/04/2027');
   await context.loadBudget();
   assert.equal(elements.get('tripMeta').textContent, 'Trip dates unavailable');
