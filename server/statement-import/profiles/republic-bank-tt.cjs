@@ -34,11 +34,13 @@ function findLabelAmount(lines, labels) {
     const line = lines[index];
     const match = label.exec(line);
     if (!match) continue;
-    const from = line.slice(match.index + match[0].length);
+    const from = line.slice(match.index + match[0].length).replace(DATE_TOKEN, '');
     const tokens = moneyTokens(from);
     if (tokens.length) return tokens[0].minor;
-    if (!tokens.length && lines[index + 1] && !DATE_AT_START.test(lines[index + 1]) && !/\bdate\b.*\bdescription\b/i.test(lines[index + 1])) {
-      const next = moneyTokens(lines[index + 1]);
+    if (lines[index + 1]) {
+      const nextLine = lines[index + 1].replace(DATE_TOKEN, '').trim();
+      if (!/^(?:as\s+of\s*)?(?:(?:TTD|USD)\s*)?[-+(\d]/i.test(nextLine)) continue;
+      const next = moneyTokens(nextLine);
       if (next.length) return next[0].minor;
     }
   }
@@ -80,10 +82,9 @@ function buildTransactionRows(lines) {
     if (match) {
       if (pending) rows.push(pending);
       pending = { dateText: match[1], raw: match[2] || '' };
-    } else if (pending && /^(?:total\s+(?:credits?|debits?|deposits?|withdrawals?)|closing\s+balance|ending\s+balance|statement\s+summary|page\s+\d+)\b/i.test(line.trim())) {
+    } else if (pending && /^(?:total\s+(?:credits?|debits?|deposits?|withdrawals?)|closing\s+balance|ending\s+balance|statement\s+summary|page\s*:?\s*\d+)\b/i.test(line.trim())) {
       rows.push(pending);
       pending = null;
-      break;
     } else if (pending && line.trim()) {
       pending.raw += ' ' + line.trim();
     }
@@ -170,9 +171,9 @@ function parseStatementText(text, { bankSelected = false } = {}) {
     statementPeriod,
     statementNumber: (flattened.match(/\bstatement\s+(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9-]{2,40})/i) || [])[1] || null,
     currency,
-    openingBalanceMinor: findLabelAmount(summaryLines, ['opening\\s+balance', 'balance\\s+brought\\s+forward', 'previous\\s+balance']),
-    totalCreditsMinor: findLabelAmount(summaryLines, ['total\\s+credits?', 'credits\\s+total', 'total\\s+deposits?']),
-    totalDebitsMinor: findLabelAmount(summaryLines, ['total\\s+debits?', 'debits\\s+total', 'total\\s+withdrawals?']),
+    openingBalanceMinor: findLabelAmount(summaryLines, ['opening\\s+balance', 'beginning\\s+balance', 'balance\\s+brought\\s+forward', 'previous\\s+balance']),
+    totalCreditsMinor: findLabelAmount(summaryLines, ['total\\s+credits?', 'credits\\s+total', 'total\\s+deposits?', 'deposits?\\s*&\\s*other\\s+credits?']),
+    totalDebitsMinor: findLabelAmount(summaryLines, ['total\\s+debits?', 'debits\\s+total', 'total\\s+withdrawals?', 'cheques?\\s*&\\s*other\\s+debits?']),
     closingBalanceMinor: findLabelAmount(summaryLines, ['closing\\s+balance', 'ending\\s+balance', 'balance\\s+carried\\s+forward']),
     transactions: []
   };

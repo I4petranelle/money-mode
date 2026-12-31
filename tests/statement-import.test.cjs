@@ -100,6 +100,95 @@ test('extracts text and wrapped descriptions from a synthetic Republic Bank PDF'
   assert.equal(statement.supportStatus, 'experimental / sample-tested');
 });
 
+test('reads dated balance summaries and excludes the page footer from wrapped transactions', async () => {
+  const lines = [
+    'Statement Period: 01/02/2025 to 05/02/2025',
+    'Currency: TTD',
+    'Beginning Balance',
+    'as of 01/02/2025 0.00',
+    'Deposits & Other Credits 1,300.00',
+    'Cheques & Other Debits 0.00',
+    'Ending Balance',
+    'as of 05/02/2025 1,300.00',
+    'Date Cheque # Description Amount Balance',
+    '01/02 Deposit 70.00 70.00',
+    '02/02 Transfer for',
+    'supplies 1,230.00 1,300.00',
+    'Page: 1',
+    'SEE OVERLEAF',
+    'Head Office 18-22 Example Street Phone 555 123 4567'
+  ];
+  const writes = [];
+  const service = createStatementImportService({ cipher: cipherForTests(), writeTransaction: async (...args) => writes.push(args) });
+  const input = { pdfBuffer: makePdf([lines]), subject: 'user-one', bankProfile: 'republic-bank-tt', profileCurrency: 'TTD', existingTransactions: [] };
+  const { token, review } = await service.createReview(input);
+  assert.equal(review.statement.statementDate, null);
+  assert.equal(review.statement.openingBalanceMinor, 0);
+  assert.equal(review.statement.totalCreditsMinor, 130000);
+  assert.equal(review.statement.totalDebitsMinor, 0);
+  assert.equal(review.statement.closingBalanceMinor, 130000);
+  assert.deepEqual(review.transactions.map(row => [row.description, row.amountMinor, row.runningBalanceMinor, row.type]), [
+    ['Deposit', 7000, 7000, 'income'],
+    ['Transfer for supplies', 123000, 130000, 'income']
+  ]);
+  assert.deepEqual(review.validation.errors.map(error => error.code), ['statement-date-missing']);
+  const edits = review.transactions.map(row => ({
+    id: row.id, selected: true, date: row.date, description: row.description, type: row.type,
+    category: row.category, amountMinor: row.amountMinor, reviewed: true, duplicateOverride: false
+  }));
+  const reviewInput = { token, subject: input.subject, edits, existingTransactions: [], profileCurrency: 'TTD' };
+  assert.throws(() => service.review({ ...reviewInput, statementDate: '2025-02-30' }), /valid statement date/i);
+  await assert.rejects(service.approve({ ...reviewInput, confirmation: true }), /validation/i);
+  const checked = service.review({ ...reviewInput, statementDate: '2025-02-05' });
+  assert.equal(checked.validation.valid, true);
+  await service.approve({ ...reviewInput, statementDate: '2025-02-05', confirmation: true });
+  assert.deepEqual(writes.map(([, transaction]) => [transaction.type, transaction.amountMinor]), [['income', 7000], ['income', 123000]]);
+});
+
+test('does not use a date or the next summary label as a missing balance', () => {
+  const text = [
+    'REPUBLIC BANK LIMITED',
+    'Beginning Balance',
+    'Deposits & Other Credits 10.00',
+    'Ending Balance',
+    'as of 05/02/2025',
+    'Statement Date: 05/02/2025',
+    'Date Description Amount Balance',
+    '01/02 Deposit 10.00 10.00'
+  ].join('\n');
+  const statement = republicBank.parseStatementText(text);
+  assert.equal(statement.openingBalanceMinor, null);
+  assert.equal(statement.totalCreditsMinor, 1000);
+  assert.equal(statement.closingBalanceMinor, null);
+});
+
+test('continues reading transactions after a page footer', async () => {
+  const pages = [[
+    'REPUBLIC BANK LIMITED',
+    'Statement Date: 05/02/2025',
+    'Statement Period: 01/02/2025 to 05/02/2025',
+    'Currency: TTD',
+    'Opening Balance: 0.00',
+    'Total Credits: 90.00',
+    'Total Debits: 0.00',
+    'Closing Balance: 90.00',
+    'Date Description Amount Balance',
+    '01/02 Deposit 70.00 70.00',
+    'Page: 1',
+    'Phone 555 123 4567'
+  ], [
+    'Date Description Amount Balance',
+    '02/02 Transfer 20.00 90.00',
+    'Page: 2'
+  ]];
+  const extracted = await extractPdfText(makePdf(pages));
+  const statement = republicBank.parseStatementText(extracted.text);
+  assert.deepEqual(statement.transactions.map(row => [row.amountMinor, row.runningBalanceMinor, row.direction]), [
+    [7000, 7000, 'credit'], [2000, 9000, 'credit']
+  ]);
+  assert.equal(validateStatement(statement).valid, true);
+});
+
 test('reports unsupported Republic Bank statement currencies as an input error', async () => {
   const service = createStatementImportService({ cipher: cipherForTests(), writeTransaction: async () => {} });
   const pdf = makePdf([sampleText.replace(/TTD/g, 'EUR').split('\n')]);

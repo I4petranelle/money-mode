@@ -83,7 +83,13 @@ function getFrozenAmount(transaction, editedAmount) {
   };
 }
 
-function reviewPayload(payload, edits, existingTransactions) {
+function reviewPayload(payload, edits, existingTransactions, statementDate) {
+  let statement = payload.statement;
+  if (statementDate !== undefined) {
+    const parsedDate = typeof statementDate === 'string' ? parseCalendarDate(statementDate) : null;
+    if (statementDate !== '' && (!parsedDate || parsedDate !== statementDate)) throw new ImportReviewError('Enter a valid statement date.');
+    statement = { ...statement, statementDate: parsedDate };
+  }
   const validatedEdits = validateEdits(payload.transactions, edits);
   const rows = payload.transactions.map((source, index) => {
     const edit = validatedEdits[index];
@@ -124,7 +130,7 @@ function reviewPayload(payload, edits, existingTransactions) {
     direction: row.direction,
     runningBalanceMinor: row.runningBalanceMinor
   }));
-  const validation = validateStatement(payload.statement, validationTransactions);
+  const validation = validateStatement(statement, validationTransactions);
   const duplicates = findDuplicates(rows.map(row => ({
     ...row,
     currency: row.originalCurrency,
@@ -145,7 +151,7 @@ function reviewPayload(payload, edits, existingTransactions) {
     if (row.requiresReview || row.duplicate.status === 'requires-review' || row.duplicate.status === 'possible-duplicate' || row.duplicate.status === 'exact-duplicate') sum.flaggedCount += 1;
     return sum;
   }, { selectedCount: selected.length, excludedCount: rows.length - selected.length, flaggedCount: 0, duplicateCount: 0, unconverted: 0, incomeMinor: 0, expenseMinor: 0 });
-  return { importId: payload.importId, expiresAt: payload.expiresAt, statement: payload.statement, transactions: rows, validation, totals };
+  return { importId: payload.importId, expiresAt: payload.expiresAt, statement, transactions: rows, validation, totals };
 }
 
 function createStatementImportService({ cipher, writeTransaction, fetchRates, now = Date.now }) {
@@ -208,17 +214,17 @@ function createStatementImportService({ cipher, writeTransaction, fetchRates, no
     return { token, review };
   }
 
-  function review({ token, subject, edits, existingTransactions, profileCurrency }) {
+  function review({ token, subject, edits, statementDate, existingTransactions, profileCurrency }) {
     const payload = getToken(cipher, token, subject, now());
     validateProfileCurrency(payload, profileCurrency);
-    return reviewPayload(payload, edits, existingTransactions);
+    return reviewPayload(payload, edits, existingTransactions, statementDate);
   }
 
-  async function approve({ token, subject, edits, confirmation, existingTransactions, profileCurrency }) {
+  async function approve({ token, subject, edits, statementDate, confirmation, existingTransactions, profileCurrency }) {
     if (confirmation !== true) throw new ImportReviewError('Explicit confirmation is required.');
     const payload = getToken(cipher, token, subject, now());
     validateProfileCurrency(payload, profileCurrency);
-    const review = reviewPayload(payload, edits, existingTransactions);
+    const review = reviewPayload(payload, edits, existingTransactions, statementDate);
     if (!review.transactions.length || review.totals.selectedCount < 1) throw new ImportReviewError('Select at least one transaction to import.');
     if (!review.validation.valid) throw new ImportReviewError('Statement validation must be resolved before approval.');
     const selected = review.transactions.filter(row => row.selected);

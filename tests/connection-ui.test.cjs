@@ -89,6 +89,23 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   assert.equal(request.body, file);
 });
 
+test('statement review sends a user-entered statement date when rechecking', async () => {
+  let requestBody;
+  const fixture = loadApp(async (url, options) => {
+    assert.equal(url, '/api/statement-import/review');
+    requestBody = JSON.parse(options.body);
+    return { ok: true, json: async () => ({ review: { statement: { statementDate: requestBody.statementDate } } }) };
+  });
+  fixture.context.statementImportState = { token: { ciphertext: 'encrypted' }, review: {} };
+  fixture.context.collectStatementEdits = () => [];
+  fixture.context.renderStatementImportReview = () => {};
+  fixture.elements.statementImportDate = { value: '2025-02-05' };
+  fixture.elements.statementImportMessage = { classList: makeClassList(), setAttribute() {} };
+  await fixture.context.refreshStatementReview();
+  assert.equal(requestBody.statementDate, '2025-02-05');
+  assert.equal(fixture.context.statementImportState.review.statement.statementDate, '2025-02-05');
+});
+
 test('signed-out users can start Google sign-in', async () => {
   const fixture = loadApp(async () => ({ ok: true, json: async () => ({ authenticated: false }) }));
   await fixture.context.refreshGoogleConnection();

@@ -110,10 +110,10 @@ function createStatementReviewHandler({ auth, origin, readRecords, statementImpo
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
       const body = await readJsonBody(req);
-      if (!body || Object.keys(body).some(key => !['token', 'edits'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
-      const review = statementImport.review({ token: body.token, subject: session.google_subject, edits: body.edits, existingTransactions: records.Transactions, profileCurrency: records.Profile[0].currency });
+      const review = statementImport.review({ token: body.token, subject: session.google_subject, edits: body.edits, statementDate: body.statementDate, existingTransactions: records.Transactions, profileCurrency: records.Profile[0].currency });
       return res.status(200).json({ review });
     } catch (error) {
       return sendFailure(res, error);
@@ -129,13 +129,14 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
       const body = await readJsonBody(req);
-      if (!body || Object.keys(body).some(key => !['token', 'edits', 'confirmation'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate', 'confirmation'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
       const result = await statementImport.approve({
         token: body.token,
         subject: session.google_subject,
         edits: body.edits,
+        statementDate: body.statementDate,
         confirmation: body.confirmation,
         existingTransactions: records.Transactions,
         profileCurrency: records.Profile[0].currency

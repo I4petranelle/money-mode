@@ -24,7 +24,7 @@ There is no application-specific rate limiter in the existing API infrastructure
 
 ## Republic Bank profile
 
-The profile recognizes Republic Bank branding and extracts the statement date and period, currency, statement number when present, opening and closing balances, credit/debit totals, transaction dates, descriptions, amounts, running balances, and numeric cheque/reference fields where discernible. It handles DD/MM/YYYY and DD/MM dates, year-crossing periods, unsigned transactions classified by balance movement, separate debit/credit columns, common thousands/decimal separators, and descriptions wrapped across lines.
+The profile recognizes Republic Bank branding and extracts the statement date and period, currency, statement number when present, opening and closing balances, credit/debit totals, transaction dates, descriptions, amounts, running balances, and numeric cheque/reference fields where discernible. It handles DD/MM/YYYY and DD/MM dates, dated beginning/ending balance summaries, year-crossing periods, unsigned transactions classified by balance movement, separate debit/credit columns, common thousands/decimal separators, and descriptions wrapped across lines. Users can enter or correct the statement date during review; the importer does not infer it from the balance date.
 
 When the bank name is an image rather than selectable text, the user can explicitly select Republic Bank before upload. This does not perform OCR or certify the layout: all extracted transactions are unselected and require individual review, and reconciliation still blocks approval when statement values do not match.
 
