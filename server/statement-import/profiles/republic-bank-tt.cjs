@@ -178,7 +178,7 @@ function parseStatementText(text, { bankSelected = false } = {}) {
   const statement = {
     bankId: 'republic-bank-tt',
     bankName: 'Republic Bank Limited',
-    supportStatus: 'experimental / sample-tested',
+    supportStatus: 'available',
     statementDate,
     statementPeriod,
     statementNumber: (flattened.match(/\bstatement\s+(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9-]{2,40})/i) || [])[1] || null,
@@ -217,4 +217,4 @@ function parseStatementText(text, { bankSelected = false } = {}) {
   return statement;
 }
 
-module.exports = { id: 'republic-bank-tt', name: 'Republic Bank Limited', supportStatus: 'experimental / sample-tested', identify, parseStatementText, ProfileParseError };
+module.exports = { id: 'republic-bank-tt', name: 'Republic Bank Limited', supportStatus: 'available', identify, parseStatementText, ProfileParseError };

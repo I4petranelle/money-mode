@@ -82,6 +82,8 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.context.setStatementImportProgress = () => {};
   fixture.context.renderStatementImportUpload();
   assert.match(fixture.dashboard.innerHTML, /Detect automatically/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
+  assert.match(fixture.dashboard.innerHTML, /Scanned PDFs and OCR are not supported/);
   listeners.change();
   assert.equal(fixture.elements.statementPdfFile.value, '');
   assert.equal(request.url, '/api/statement-import/upload');
@@ -241,6 +243,7 @@ test('statement review presents a compact heading and select-all control', () =>
   } };
   fixture.context.renderStatementImportReview();
   assert.match(fixture.dashboard.innerHTML, /<h3>Transactions<\/h3>/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /onchange="selectAllStatementRows\(this.checked\)"> Select all \(1\)/);
   assert.match(fixture.dashboard.innerHTML, /class="btn small" type="button" id="statementImportApprove"/);
   assert.match(fixture.dashboard.innerHTML, /<summary>Why\?<\/summary><small class="muted">Check &amp; verify<\/small>/);

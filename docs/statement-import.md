@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-The importer accepts text-based PDF statements and currently recognizes only the Republic Bank Limited Trinidad & Tobago profile. That profile is **experimental / sample-tested**, not fully supported or certified. Its automated fixture is synthetic and sanitized; it does not contain a customer statement or account identifiers. Scanned/image-only PDFs are rejected with an OCR-not-supported message. OCR and other bank profiles are not implemented.
+The importer accepts text-based PDF statements and currently recognizes only the Republic Bank Limited Trinidad & Tobago profile. Statement layouts can vary, so review and reconciliation remain required. Its automated fixture is synthetic and sanitized; it does not contain a customer statement or account identifiers. Scanned/image-only PDFs are rejected with an OCR-not-supported message. OCR and other bank profiles are not implemented.
 
 The upload limit is 3,500,000 bytes (3.5 MB), 50 pages, 500 extracted transactions, and 500,000 extracted text characters. This leaves headroom below Vercel's default 4.5 MB Function request-body limit. The API requires a `.pdf` filename, `application/pdf` request content type, and a valid PDF signature/structure.
 

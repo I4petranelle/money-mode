@@ -59,7 +59,7 @@ function sampleStatement(overrides = {}) {
   return {
     bankId: 'republic-bank-tt',
     bankName: 'Republic Bank Limited',
-    supportStatus: 'experimental / sample-tested',
+    supportStatus: 'available',
     statementDate: '2026-11-30',
     statementPeriod: { startDate: '2026-11-26', endDate: '2026-11-30' },
     currency: 'TTD',
@@ -97,7 +97,7 @@ test('extracts text and wrapped descriptions from a synthetic Republic Bank PDF'
   assert.equal(statement.transactions[1].description, 'IB TRANSFER To go towards costume');
   assert.equal(statement.transactions[1].amountMinor, 140000);
   assert.equal(statement.transactions[1].direction, 'credit');
-  assert.equal(statement.supportStatus, 'experimental / sample-tested');
+  assert.equal(statement.supportStatus, 'available');
 });
 
 test('reads dated balance summaries and excludes the page footer from wrapped transactions', async () => {
