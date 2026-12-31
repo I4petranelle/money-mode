@@ -69,11 +69,12 @@ function prepareTransactionForm(fixture) {
 test('statement upload sends an explicitly selected bank and permits reselecting a file', () => {
   const fixture = loadApp(async () => { throw new Error('unexpected'); });
   const listeners = {};
-  const file = { name: 'statement.pdf', size: 100, type: 'application/pdf' };
-  fixture.elements.statementPdfFile = { files: [file], value: 'statement.pdf', addEventListener(name, callback) { listeners[name] = callback; } };
+  const file = { name: 'account-123.pdf', size: 100, type: 'application/pdf' };
+  fixture.elements.statementPdfFile = { files: [file], value: 'account-123.pdf', addEventListener(name, callback) { listeners[name] = callback; } };
   fixture.elements.statementDropZone = { classList: makeClassList(), addEventListener() {} };
   fixture.elements.statementBank = { value: '', addEventListener(name, callback) { this.onChange = callback; } };
   fixture.elements.statementBankBrand = { hidden: true };
+  fixture.elements.statementConsent = { checked: false };
   let request;
   fixture.context.XMLHttpRequest = class {
     constructor() { request = this; this.headers = {}; this.upload = {}; }
@@ -99,18 +100,25 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.elements.statementBank.onChange();
   assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /Scanned PDFs and OCR are not supported/);
+  assert.match(fixture.dashboard.innerHTML, /without automatic redaction/);
+  assert.match(fixture.dashboard.innerHTML, /I consent to uploading and processing/);
+  listeners.change();
+  assert.equal(request, undefined);
+  fixture.elements.statementConsent.checked = true;
   listeners.change();
   assert.equal(fixture.elements.statementPdfFile.value, '');
   assert.equal(request.url, '/api/statement-import/upload');
   assert.equal(request.headers['X-Statement-Bank'], 'republic-bank-tt');
+  assert.equal(request.headers['X-Statement-Consent'], 'yes');
+  assert.equal(request.headers['X-Statement-Filename'], 'statement.pdf');
   assert.equal(request.body, file);
-  let choiceShown = false;
-  fixture.context.renderStatementImportChoice = () => { choiceShown = true; };
+  let reviewShown = false;
+  fixture.context.renderStatementImportReview = () => { reviewShown = true; };
   request.status = 201;
   request.responseText = JSON.stringify({ token: { ciphertext: 'encrypted' }, review: { transactions: [] } });
   fixture.elements.statementBank.value = '';
   request.onload();
-  assert.equal(choiceShown, true);
+  assert.equal(reviewShown, true);
   assert.equal(fixture.context.statementImportState.selectedBank, 'republic-bank-tt');
 });
 
@@ -300,6 +308,10 @@ function prepareStatementApproval(confirm) {
   fixture.context.refreshAccountView = () => {};
   fixture.context.toast = () => {};
   fixture.context.renderStatementImportReview = () => { fixture.renderedReview = true; };
+  fixture.context.collectStatementEdits = () => review.transactions.map((row, index) => ({
+    id: row.id, selected: index === 0, date: row.date, description: row.description, type: row.type,
+    category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
+  }));
   const confirmStatementImport = fixture.context.confirmStatementImport;
   fixture.context.confirmStatementImport = (totals, skipReview) => { prompts.push({ totals, skipReview }); return Promise.resolve(confirm); };
   fixture.elements.statementImportApprove = { disabled: false, focus() {} };
@@ -329,38 +341,25 @@ function prepareStatementApproval(confirm) {
   return { fixture, review, calls, prompts, confirmStatementImport };
 }
 
-test('statement choice offers individual review or confirmation without reviewing', () => {
-  const { fixture } = prepareStatementApproval(true);
-  fixture.context.renderStatementImportChoice();
-  assert.match(fixture.dashboard.innerHTML, /Would you like to review each transaction/);
-  assert.match(fixture.dashboard.innerHTML, /1 eligible transaction\(s\) · 2 excluded/);
-  assert.match(fixture.dashboard.innerHTML, /Review transactions/);
-  assert.match(fixture.dashboard.innerHTML, /Import without review/);
-  assert.match(fixture.dashboard.innerHTML, /bank was selected manually/i);
-  assert.doesNotMatch(fixture.dashboard.innerHTML, /republic-bank-logo\.jpg/);
-  fixture.context.statementImportState.selectedBank = 'republic-bank-tt';
-  fixture.context.renderStatementImportChoice();
-  assert.match(fixture.dashboard.innerHTML, /republic-bank-logo\.jpg/);
-});
-
-test('import without review confirms first and excludes duplicate warnings', async () => {
+test('import requires confirmation that selected transactions were reviewed', async () => {
   const { fixture, calls, prompts } = prepareStatementApproval(true);
-  await fixture.context.approveStatementImport(true);
+  await fixture.context.approveStatementImport();
   assert.equal(calls.length, 3);
-  assert.equal(prompts[0].skipReview, true);
+  assert.equal(prompts[0].skipReview, undefined);
   const approval = calls[2].body;
-  assert.equal(approval.acceptUnreviewed, true);
+  assert.equal(approval.acceptUnreviewed, undefined);
   assert.deepEqual(Array.from(approval.edits, edit => [edit.selected, edit.reviewed, edit.duplicateOverride]), [
-    [true, false, false], [false, false, false], [false, false, false]
+    [true, true, false], [false, false, false], [false, false, false]
   ]);
   assert.equal(approval.expectedDuplicates[0].status, 'new');
   assert.match(fixture.resultNode.innerHTML, /Saved 1 transaction\. Excluded 2\./);
+  assert.match(fixture.resultNode.innerHTML, /compare the imported transactions with your statement/i);
   assert.doesNotMatch(fixture.resultNode.innerHTML, /warning|refreshed|skipped/i);
 });
 
 test('canceling import confirmation never approves or records review', async () => {
   const { fixture, calls } = prepareStatementApproval(false);
-  await fixture.context.approveStatementImport(true);
+  await fixture.context.approveStatementImport();
   assert.equal(calls.length, 1);
   assert.ok(calls[0].body.edits.every(edit => !edit.reviewed));
   assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
@@ -379,13 +378,13 @@ test('statement confirmation uses the app modal and waits for explicit approval'
   fixture.elements.statementConfirmCancel = cancel;
   fixture.elements.statementConfirmImport = confirm;
 
-  const pending = fixture.context.approveStatementImport(true);
+  const pending = fixture.context.approveStatementImport();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
   assert.equal(fixture.elements.modalBack.classList.contains('show'), true);
   assert.equal(modal.attributes['aria-label'], 'Confirm statement import');
   assert.match(modal.innerHTML, /1 selected · 2 excluded · 1 flagged/);
-  assert.match(modal.innerHTML, /without reviewing each one/);
+  assert.match(modal.innerHTML, /reviewed the selected transactions/);
   assert.equal(fixture.context.document.activeElement, cancel);
   let prevented = false;
   modal.onkeydown({ key: 'Tab', shiftKey: true, preventDefault() { prevented = true; } });
@@ -405,7 +404,7 @@ test('escape closes the app confirmation without approving', async () => {
   fixture.elements.modalBack = { classList: makeClassList() };
   fixture.elements.statementConfirmCancel = { focus() {} };
   fixture.elements.statementConfirmImport = { addEventListener() {} };
-  const pending = fixture.context.approveStatementImport(true);
+  const pending = fixture.context.approveStatementImport();
   await new Promise(resolve => setImmediate(resolve));
   fixture.listeners.keydown[0]({ key: 'Escape' });
   await pending;
@@ -436,7 +435,7 @@ test('statement import shows a loader until saving and read-back finish', async 
     ? new Promise(resolve => { release = () => resolve(post(url, body)); })
     : post(url, body);
   fixture.context.fetch = (url, options) => new Promise(resolve => { releaseRead = () => resolve(fetch(url, options)); });
-  const saving = fixture.context.approveStatementImport(true);
+  const saving = fixture.context.approveStatementImport();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(fixture.elements.statementImportLoader.hidden, false);
   assert.equal(fixture.elements.statementImportMessage.textContent, 'Saving transactions…');
@@ -520,13 +519,13 @@ test('individual review needs one confirmation for selected rows, not another cl
   assert.equal(calls.length, 3);
   assert.equal(prompts[0].skipReview, undefined);
   assert.deepEqual(Array.from(calls[2].body.edits, edit => edit.reviewed), [true, true, false]);
-  assert.equal(calls[2].body.acceptUnreviewed, false);
+  assert.equal(calls[2].body.acceptUnreviewed, undefined);
 });
 
 test('changed duplicate warnings or unconfirmed exact duplicates stop approval', async () => {
   const changed = prepareStatementApproval(true);
   changed.fixture.changeReview = review => { review.transactions[0].duplicate = { status: 'possible-duplicate', reason: 'new warning' }; };
-  await changed.fixture.context.approveStatementImport(true);
+  await changed.fixture.context.approveStatementImport();
   assert.equal(changed.calls.length, 1);
   assert.equal(changed.prompts.length, 0);
   assert.equal(changed.fixture.renderedReview, true);

@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
+const { PGlite } = require('@electric-sql/pglite');
 const { createConnectionStore } = require('../server/connection-store.cjs');
 
 test('OAuth attempts are consumed atomically and bound to the browser', async () => {
@@ -50,4 +53,24 @@ test('session stores encrypted email and checks the current traveler roster', as
 test('login tracking failure is reported instead of silently losing the audit count', async () => {
   const store = createConnectionStore({ query: async () => ({ rowCount: 0, rows: [] }) });
   await assert.rejects(store.createSession('session-hash', 'subject', new Date()), /Login could not be recorded/);
+});
+
+test('statement upload limit is atomic, per account, and expires after 30 minutes', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(fs.readFileSync(path.join(__dirname, '..', 'server', 'schema.sql'), 'utf8'));
+    await db.query("INSERT INTO google_connections (google_subject, encrypted_refresh_token) VALUES ('one', '{}'), ('two', '{}')");
+    const store = createConnectionStore(db);
+    const attempts = await Promise.all(Array.from({ length: 10 }, () => store.claimStatementUpload('one')));
+    assert.equal(attempts.filter(Boolean).length, 5);
+    assert.equal(await store.claimStatementUpload('one'), false);
+    assert.equal(await store.claimStatementUpload('two'), true);
+    await db.query("UPDATE google_connections SET statement_upload_attempts[1] = statement_timestamp() - INTERVAL '30 minutes 1 second' WHERE google_subject = 'one'");
+    assert.equal(await store.claimStatementUpload('one'), true);
+    assert.equal(await store.claimStatementUpload('one'), false);
+    const result = await db.query("SELECT cardinality(statement_upload_attempts) AS count FROM google_connections WHERE google_subject = 'one'");
+    assert.equal(result.rows[0].count, 5);
+  } finally {
+    await db.close();
+  }
 });

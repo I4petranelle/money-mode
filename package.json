@@ -15,5 +15,8 @@
     "google-auth-library": "^11.4.0",
     "pdfjs-dist": "^5.4.624",
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4"
   }
 }

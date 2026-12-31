@@ -27,6 +27,7 @@ function dependencies(overrides = {}) {
     calls,
     auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: PRIVACY_VERSION } : null },
     origin: 'https://app.example',
+    claimStatementUpload: async subject => { calls.push(['claimStatementUpload', subject]); return true; },
     readRecords: async subject => {
       calls.push(['readRecords', subject]);
       return { Profile: [{ currency: 'TTD' }], Transactions: [] };
@@ -46,7 +47,11 @@ test('statement upload requires same-origin authenticated PDF with filename and 
   const deps = dependencies();
   const handler = createStatementUploadHandler(deps);
   const pdf = Buffer.from('%PDF-1.4 synthetic bytes');
-  const headers = { 'content-type': 'application/pdf', 'x-statement-filename': 'statement.pdf', 'content-length': String(pdf.length) };
+  const headers = { 'content-type': 'application/pdf', 'x-statement-filename': 'statement.pdf', 'x-statement-consent': 'yes', 'content-length': String(pdf.length) };
+  const noConsent = response();
+  await handler(request(pdf, { ...headers, 'x-statement-consent': '' }), noConsent);
+  assert.equal(noConsent.statusCode, 400);
+  assert.equal(deps.calls.length, 0);
   const rejected = response();
   await handler(request(pdf, { ...headers, origin: 'https://other.example' }), rejected);
   assert.equal(rejected.statusCode, 403);
@@ -77,10 +82,27 @@ test('statement upload enforces the request-size limit before processing', async
   await handler(request(Buffer.from('%PDF-1.4'), {
     'content-type': 'application/pdf',
     'x-statement-filename': 'statement.pdf',
+    'x-statement-consent': 'yes',
     'content-length': String(MAX_PDF_BYTES + 1)
   }), res);
   assert.equal(res.statusCode, 413);
   assert.equal(deps.calls.some(call => call[0] === 'createReview'), false);
+});
+
+test('upload limit denies before reading Sheets or processing the PDF and fails closed on store errors', async () => {
+  const headers = { 'content-type': 'application/pdf', 'x-statement-filename': 'statement.pdf', 'x-statement-consent': 'yes' };
+  const deps = dependencies({ claimStatementUpload: async () => false });
+  const limited = response();
+  await createStatementUploadHandler(deps)(request(Buffer.from('%PDF-1.4'), headers), limited);
+  assert.equal(limited.statusCode, 429);
+  assert.equal(limited.headers['Retry-After'], '1800');
+  assert.equal(deps.calls.length, 0);
+  const unavailable = dependencies({ claimStatementUpload: async () => { throw new Error('database details'); } });
+  const failure = response();
+  await createStatementUploadHandler(unavailable)(request(Buffer.from('%PDF-1.4'), headers), failure);
+  assert.equal(failure.statusCode, 503);
+  assert.doesNotMatch(JSON.stringify(failure.body), /database details/);
+  assert.equal(unavailable.calls.length, 0);
 });
 
 test('review and approval are authenticated, no-store, same-origin POSTs', async () => {
@@ -96,12 +118,11 @@ test('review and approval are authenticated, no-store, same-origin POSTs', async
   assert.equal(deps.calls.find(call => call[0] === 'review')[1].statementDate, '2025-02-05');
   const approveResponse = response();
   const expectedDuplicates = [{ id: 'id', status: 'new', reason: 'No match.' }];
-  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], statementDate: '2025-02-05', confirmation: true, acceptUnreviewed: true, expectedDuplicates }), approveResponse);
+  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], statementDate: '2025-02-05', confirmation: true, expectedDuplicates }), approveResponse);
   assert.equal(approveResponse.statusCode, 200);
   assert.equal(approveResponse.body.result.savedIds[0], 'id');
   assert.equal(deps.calls.find(call => call[0] === 'approve')[1].profileCurrency, 'TTD');
   assert.equal(deps.calls.find(call => call[0] === 'approve')[1].statementDate, '2025-02-05');
-  assert.equal(deps.calls.find(call => call[0] === 'approve')[1].acceptUnreviewed, true);
   assert.deepEqual(deps.calls.find(call => call[0] === 'approve')[1].expectedDuplicates, expectedDuplicates);
   const anonymous = response();
   await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], confirmation: true }, { cookie: '' }), anonymous);
@@ -175,10 +196,19 @@ test('statement import endpoint errors do not reveal statement or provider detai
   });
   const handler = createStatementUploadHandler(deps);
   const res = response();
-  await handler(request(Buffer.from('%PDF-1.4'), {
-    'content-type': 'application/pdf',
-    'x-statement-filename': 'statement.pdf'
-  }), res);
+  const logged = [];
+  const originalError = console.error;
+  try {
+    console.error = (...args) => logged.push(args);
+    await handler(request(Buffer.from('%PDF-1.4'), {
+      'content-type': 'application/pdf',
+      'x-statement-filename': 'statement.pdf',
+      'x-statement-consent': 'yes'
+    }), res);
+  } finally {
+    console.error = originalError;
+  }
   assert.equal(res.statusCode, 503);
   assert.doesNotMatch(JSON.stringify(res.body), /confidential statement contents/);
+  assert.deepEqual(logged, [['Statement import: unexpected failure']]);
 });

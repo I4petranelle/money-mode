@@ -19,6 +19,7 @@ ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_id TEXT;
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_ids JSONB;
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_phase TEXT;
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS import_write_started_at TIMESTAMPTZ;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS statement_upload_attempts TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS oauth_attempts (
   state_hash TEXT PRIMARY KEY,

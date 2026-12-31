@@ -67,6 +67,17 @@ function createConnectionStore(pool) {
       const result = await pool.query("SELECT spreadsheet_id, encrypted_refresh_token FROM google_connections WHERE google_subject = $1 AND provisioning_status = 'ready' AND spreadsheet_id IS NOT NULL", [subject]);
       return result.rows[0] || null;
     },
+    async claimStatementUpload(subject) {
+      const result = await pool.query(`UPDATE google_connections
+        SET statement_upload_attempts = array_append(
+          ARRAY(SELECT attempt FROM unnest(statement_upload_attempts) AS attempt WHERE attempt > statement_timestamp() - INTERVAL '30 minutes'),
+          statement_timestamp()
+        )
+        WHERE google_subject = $1
+          AND cardinality(ARRAY(SELECT attempt FROM unnest(statement_upload_attempts) AS attempt WHERE attempt > statement_timestamp() - INTERVAL '30 minutes')) < 5
+        RETURNING google_subject`, [subject]);
+      return result.rowCount === 1;
+    },
     async getLoginStats() {
       const summary = await pool.query(`SELECT COUNT(*)::int AS connected_accounts,
         COUNT(*) FILTER (WHERE last_login_at >= NOW() - INTERVAL '24 hours')::int AS accounts_logged_in_24h,

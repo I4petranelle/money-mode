@@ -1141,7 +1141,7 @@ function cancelStatementImport(){
 function renderStatementImportUpload(error){
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Transactions","Import statement","Upload a text-based bank statement PDF for secure review.",'<button class="btn ghost" onclick="cancelStatementImport()">Back to transactions</button>')+
-    '<section class="card statement-import-card"><div class="statement-bank-brand" id="statementBankBrand" hidden><img src="/republic-bank-logo.jpg" alt=""><span>Republic Bank Limited · Trinidad &amp; Tobago</span></div><p class="muted">Text-based PDFs only. Scanned PDFs and OCR are not supported.</p><div class="field statement-bank-field"><label for="statementBank">Select your Bank</label><select id="statementBank"><option value="">Detect automatically</option><option value="republic-bank-tt">Republic Bank Limited · Trinidad &amp; Tobago</option></select></div><div class="statement-drop-zone" id="statementDropZone"><strong>Drop a PDF statement here</strong><p class="muted">PDF only · maximum 3.5 MB · up to 50 pages. The original PDF is read for this request and is not retained.</p><div class="field"><label for="statementPdfFile">Choose statement PDF</label><input id="statementPdfFile" type="file" accept=".pdf,application/pdf" aria-describedby="statementImportProgress"></div></div><progress id="statementImportProgressBar" max="100" value="0" style="display:none;width:100%;margin-top:12px"></progress><p class="statement-import-status'+(error?' error':'')+'" id="statementImportProgress" role="'+(error?'alert':'status')+'">'+(error?esc(error):"Select a PDF to begin. Your transactions will not be saved until you approve them.")+'</p></section>';
+    '<section class="card statement-import-card"><div class="statement-bank-brand" id="statementBankBrand" hidden><img src="/republic-bank-logo.jpg" alt=""><span>Republic Bank Limited · Trinidad &amp; Tobago</span></div><p class="muted">Text-based PDFs only. Scanned PDFs and OCR are not supported.</p><div class="field statement-bank-field"><label for="statementBank">Select your Bank</label><select id="statementBank"><option value="">Detect automatically</option><option value="republic-bank-tt">Republic Bank Limited · Trinidad &amp; Tobago</option></select></div><p>Your PDF is sent to InBalance for processing without automatic redaction. The app does not intentionally retain the original PDF. Selected transactions are saved to your Google Sheet only after your review and approval. See the <a href="?privacy=1">privacy notice</a>.</p><label class="checkrow"><input id="statementConsent" type="checkbox"> I consent to uploading and processing this statement as described above.</label><div class="statement-drop-zone" id="statementDropZone"><strong>Drop a PDF statement here</strong><p class="muted">PDF only · maximum 3.5 MB · up to 50 pages · 5 uploads per 30 minutes.</p><div class="field"><label for="statementPdfFile">Choose statement PDF</label><input id="statementPdfFile" type="file" accept=".pdf,application/pdf" aria-describedby="statementImportProgress"></div></div><progress id="statementImportProgressBar" max="100" value="0" style="display:none;width:100%;margin-top:12px"></progress><p class="statement-import-status'+(error?' error':'')+'" id="statementImportProgress" role="'+(error?'alert':'status')+'">'+(error?esc(error):"Select a PDF to begin. Your transactions will not be saved until you approve them.")+'</p></section>';
   var fileInput=document.getElementById("statementPdfFile"),dropZone=document.getElementById("statementDropZone"),bankSelect=document.getElementById("statementBank"),bankBrand=document.getElementById("statementBankBrand");
   function updateBankBrand(){bankBrand.hidden=bankSelect.value!=="republic-bank-tt"}
   bankSelect.addEventListener("change",updateBankBrand);updateBankBrand();
@@ -1159,12 +1159,14 @@ function setStatementImportProgress(message,error,percent){
 function uploadStatementPdf(file){
   if(statementImportBusy)return;
   if(!file||!(/\.pdf$/i.test(file.name||""))||file.size>3500000||(file.type&&file.type!=="application/pdf")){setStatementImportProgress("Choose a PDF file that is 3.5 MB or smaller.",true);return}
+  if(!document.getElementById("statementConsent").checked){setStatementImportProgress("Please consent to processing your statement before uploading.",true);return}
   statementImportBusy=true;setStatementImportProgress("Uploading PDF…",false,0);
   var request=new XMLHttpRequest();
   request.open("POST","/api/statement-import/upload");
   request.withCredentials=true;
   request.setRequestHeader("Content-Type","application/pdf");
-  request.setRequestHeader("X-Statement-Filename",file.name);
+  request.setRequestHeader("X-Statement-Filename","statement.pdf");
+  request.setRequestHeader("X-Statement-Consent","yes");
   var bank=document.getElementById("statementBank").value;
   if(bank)request.setRequestHeader("X-Statement-Bank",bank);
   request.upload.onprogress=function(event){
@@ -1176,7 +1178,7 @@ function uploadStatementPdf(file){
     if(request.status!==201||!result||!result.token||!result.review){setStatementImportProgress(result&&result.error||"The PDF could not be processed. Check the file and try again.",true);return}
     statementImportState={token:result.token,review:result.review,selectedBank:bank};
     statementImportMessage="";
-    renderStatementImportChoice();
+    renderStatementImportReview();
   };
   request.onerror=function(){statementImportBusy=false;setStatementImportProgress("Upload failed. Check your connection and try again.",true)};
   request.ontimeout=function(){statementImportBusy=false;setStatementImportProgress("The upload timed out. Try again with a smaller PDF.",true)};
@@ -1195,25 +1197,6 @@ function statementReviewPagination(){
 }
 function statementImportFeedback(){
   return '<div class="statement-import-feedback"><span class="inline-loader" id="statementImportLoader" aria-hidden="true" hidden></span><p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p>'+(accountImportRecoveryPending&&!accountImportRecoveryNeedsReview?'<button class="btn ghost small" type="button" onclick="refreshGoogleConnection()">Check again</button>':'')+'</div>';
-}
-function statementQuickEdits(review){
-  return review.transactions.map(function(row){
-    return {
-      id:row.id,selected:row.duplicate.status==="new"&&Boolean(row.date&&typeof row.description==="string"&&row.description.trim()&&row.type&&row.category)&&Number.isSafeInteger(row.profileAmountMinor)&&row.profileAmountMinor>0,
-      date:row.date||"",description:row.description||"",type:row.type||"",category:row.type?row.category:"",amountMinor:row.amountMinor,reviewed:false,duplicateOverride:false
-    };
-  });
-}
-function renderStatementImportChoice(){
-  if(!statementImportState)return;
-  var review=statementImportState.review,edits=statementQuickEdits(review),eligible=edits.filter(function(edit){return edit.selected}).length;
-  var flagged=review.transactions.filter(function(row,index){return edits[index].selected&&row.requiresReview}).length;
-  var dashboard=document.getElementById("accountDashboard");
-  dashboard.innerHTML=header("Transactions","Statement ready","Would you like to review each transaction?",'<button class="btn ghost small" onclick="cancelStatementImport()">Cancel</button>')+
-    '<section class="card statement-import-card"><div class="statement-bank-brand">'+(statementImportState.selectedBank==="republic-bank-tt"?'<img src="/republic-bank-logo.jpg" alt="">':'')+'<span>Republic Bank Limited</span></div><p>'+eligible+' eligible transaction(s) · '+(edits.length-eligible)+' excluded</p><p class="muted">Duplicates and transactions needing information are excluded. '+flagged+' eligible transaction(s) have review flags.'+(review.statement.bankIdentification==="user-selected"?' The bank was selected manually.':'')+'</p>'+
-    (!review.validation.valid?'<p class="statement-import-status error" role="alert">Statement validation needs attention before import.</p>':'')+
-    statementImportFeedback()+'<div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="renderStatementImportReview()">Review transactions</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport(true)" '+(!eligible||!review.validation.valid||accountWriteBlocked?'disabled':'')+'>Import without review</button></div></section>';
-  setAccountNavigation("activity");
 }
 function renderStatementImportReview(){
   if(!statementImportState||statementImportBusy)return;
@@ -1353,10 +1336,10 @@ async function refreshStatementReview(){
     renderStatementImportReview();
   }catch(problem){statementImportBusy=false;if(message){message.textContent=problem.message||"Review could not be refreshed.";message.classList.add("error");message.setAttribute("role","alert")}}
 }
-async function approveStatementImport(skipReview){
+async function approveStatementImport(){
   if(!statementImportState||statementImportBusy||accountWriteBlocked)return;
   var edits,statementDate;
-  try{edits=skipReview?statementQuickEdits(statementImportState.review):collectStatementEdits();statementDate=skipReview?(statementImportState.review.statement.statementDate||""):document.getElementById("statementImportDate").value}catch(problem){var issue=document.getElementById("statementImportMessage");issue.textContent=problem.message;issue.classList.add("error");issue.setAttribute("role","alert");return}
+  try{edits=collectStatementEdits();statementDate=document.getElementById("statementImportDate").value}catch(problem){var issue=document.getElementById("statementImportMessage");issue.textContent=problem.message;issue.classList.add("error");issue.setAttribute("role","alert");return}
   var button=document.getElementById("statementImportApprove"),approvalStarted=false;
   statementImportBusy=true;button.disabled=true;setStatementImportReviewMessage("Checking transactions…",false,true);
   try{
@@ -1370,13 +1353,13 @@ async function approveStatementImport(skipReview){
     if(selected.some(function(row){return row.duplicate.status==="requires-review"})){statementImportBusy=false;statementImportMessage="A selected transaction needs more information. Check its details and recheck.";renderStatementImportReview();return}
     if(selected.some(function(row){return row.duplicate.status==="exact-duplicate"&&!row.duplicateOverride})){statementImportBusy=false;statementImportMessage="Confirm any exact duplicates in their transaction details before importing.";renderStatementImportReview();return}
     setStatementImportReviewMessage("",false);
-    if(!await confirmStatementImport(refreshed.review.totals,skipReview)){statementImportBusy=false;button.disabled=false;button.focus();return}
-    if(!skipReview)edits=edits.map(function(edit){return edit.selected?Object.assign({},edit,{reviewed:true}):edit});
+    if(!await confirmStatementImport(refreshed.review.totals)){statementImportBusy=false;button.disabled=false;button.focus();return}
+    edits=edits.map(function(edit){return edit.selected?Object.assign({},edit,{reviewed:true}):edit});
     var expectedDuplicates=selected.map(function(row){return {id:row.id,status:row.duplicate.status,reason:row.duplicate.reason}});
     try{sessionStorage.setItem(pendingTransactionKey(accountRecords),"import:"+selected.map(function(row){return row.id}).join(","))}
     catch(problem){statementImportBusy=false;button.disabled=false;statementImportMessage="This browser cannot safely track the approval. Enable session storage and try again.";renderStatementImportReview();return}
     setStatementImportReviewMessage("Saving transactions…",false,true);
-    var approved,approval={token:statementImportState.token,edits:edits,statementDate:statementDate,confirmation:true,acceptUnreviewed:Boolean(skipReview),expectedDuplicates:expectedDuplicates};
+    var approved,approval={token:statementImportState.token,edits:edits,statementDate:statementDate,confirmation:true,expectedDuplicates:expectedDuplicates};
     try{approvalStarted=true;var prepared=await postStatementImport("/api/statement-import/prepare",approval);if(!prepared.result||!prepared.result.reservationId)throw new Error("Import preparation failed.");approval.reservationId=prepared.result.reservationId;approved=await postStatementImport("/api/statement-import/approve",approval)}
     catch(problem){
       accountWriteBlocked=true;accountImportRecoveryPending=true;
@@ -1394,7 +1377,7 @@ async function approveStatementImport(skipReview){
     var resultNode=document.createElement("section");
     resultNode.className="card statement-import-card";resultNode.setAttribute("role","status");
     var saved=Number(approved.result.saved),skipped=Number(approved.result.skipped),excluded=Number(approved.result.excluded);
-    resultNode.innerHTML='<h2 style="margin-top:0">Statement import complete</h2><p>Saved '+saved+' transaction'+(saved===1?'':'s')+'.'+(skipped?' Skipped '+skipped+'.':'')+(excluded?' Excluded '+excluded+'.':'')+'</p>';
+    resultNode.innerHTML='<h2 style="margin-top:0">Statement import complete</h2><p>Saved '+saved+' transaction'+(saved===1?'':'s')+'.'+(skipped?' Skipped '+skipped+'.':'')+(excluded?' Excluded '+excluded+'.':'')+'</p><p>Please compare the imported transactions with your statement and correct any errors.</p>';
     var dashboard=document.getElementById("accountDashboard");dashboard.insertBefore(resultNode,dashboard.firstChild);
     toast("Approved statement transactions saved.");
   }catch(problem){
@@ -1668,7 +1651,8 @@ function renderPrivacyNotice(name,acknowledge){
     '<h2>Google access</h2><p>When you sign in, you choose whether to grant InBalance permission to create and manage files used with this app. We do not request access to your entire Google Drive. You can revoke access in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account permissions</a>; doing so stops the app from accessing your Sheet.</p>'+
     '<h2>Information we keep</h2><p>InBalance stores connection metadata separately from your Sheet, including your Google account identifier, spreadsheet identifier, encrypted access credentials, session information, the date and count of successful sign-ins, and your acknowledgment of this notice. Your verified Google email is encrypted in your session to determine whether to show the trip on your home page. If you are added to the trip traveler list, your email address is stored for the organizer’s planning roster and can be removed by an InBalance admin. The roster does not control access to the public trip budget. Google, Vercel, and Neon provide sign-in, storage, hosting, or connection services. Those providers may retain technical information such as request metadata and IP addresses under their own policies. Google Fonts is used to display the app.</p>'+
     '<h2>Access, export, and deletion</h2><p>You can open and export your spreadsheet using Google Sheets. Deleting a transaction, budget, goal, or balance in InBalance removes it from the app view, but its history can remain in the Sheet. Deleting or changing Sheet data directly can make the app unable to read it.</p><p>You can permanently delete your InBalance account from Profile &amp; preferences. This removes the account and connection metadata stored by InBalance, including your saved Google connection credentials, spreadsheet link, and active sessions. <strong>Your Google Sheet and all financial data in it remain in your Google Drive and are not changed or deleted.</strong> Account deletion stops InBalance from using its saved credentials, but does not remove InBalance from your Google Account\'s authorized apps; you can revoke that permission separately in <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account permissions</a>. Google, Vercel, or Neon may retain technical records under their own policies.</p><p>For access, correction, or deletion requests concerning connection metadata, contact <a href="mailto:info@gopetranelle.com">info@gopetranelle.com</a>. Depending on where you live, you may have additional privacy rights.</p>'+
-    '<h2>Security and retention</h2><p>Refresh tokens are encrypted when stored, but no service can guarantee absolute security. During a statement import, random import and transaction IDs and save status are stored temporarily to recover interrupted saves; statement contents are not stored in the central database. Connection metadata remains until it is removed, and service providers may retain technical logs according to their own policies.</p>'+
+    '<h2>Bank statement imports</h2><p>With your consent, your original PDF is sent to InBalance on Vercel without automatic redaction and read in memory. The app does not intentionally retain the PDF or full extracted text. Parsed statement and transaction details are returned for review and kept in an encrypted, user-bound token in browser memory; the token expires after 15 minutes and the details can contain personal information. After you review and approve them, selected transactions are saved to your Google Sheet. If currency conversion is needed, Frankfurter receives the currencies and date range, not the statement or transaction descriptions. Providers may retain technical records under their own policies.</p>'+
+    '<h2>Security and retention</h2><p>Refresh tokens are encrypted when stored, but no service can guarantee absolute security. During a statement import, random import and transaction IDs and save status are stored temporarily to recover interrupted saves; statement contents are not stored in the central database. To limit uploads, up to five recent attempt timestamps are stored with your connection and replaced on a later upload or deleted with your account. Connection metadata remains until it is removed, and service providers may retain technical logs and backups according to their own policies.</p>'+
     '<h2>About InBalance</h2><p>InBalance does not connect to your bank. It relies on information you enter and is not financial, tax, or investment advice. You are responsible for reviewing your records and decisions.</p>'+
     '<h2>Contact</h2><p>InBalance, New York, NY<br><a href="mailto:info@gopetranelle.com">info@gopetranelle.com</a></p>'+
     (acknowledge?'<form class="privacy-actions" onsubmit="acceptPrivacyNotice(event)"><label class="checkrow"><input type="checkbox" id="privacyAcknowledge" required> I have read and understand this privacy notice.</label><p class="muted" id="privacyError" role="status"></p><div class="actions"><button type="button" class="btn ghost" onclick="signOutGoogle()">Sign out</button><button type="submit" class="btn" id="privacyContinue">Continue</button></div></form>':'<div class="privacy-actions"><a href="/app">Back to InBalance</a></div>');
@@ -1785,14 +1769,14 @@ function finishStatementImportConfirmation(accepted){
   var resolve=statementImportConfirmation,modal=document.getElementById("modal");
   statementImportConfirmation=null;modal.removeAttribute("aria-label");modal.onkeydown=null;resolve(accepted);
 }
-function confirmStatementImport(totals,skipReview){
+function confirmStatementImport(totals){
   return new Promise(function(resolve){
     statementImportConfirmation=resolve;
     var currency=accountRecords.Profile[0].currency;
     openModal(modalHead("Statement import","Confirm import")+
       '<p class="statement-import-status">'+esc(totals.selectedCount)+' selected · '+esc(totals.excludedCount)+' excluded · '+esc(totals.flaggedCount)+' flagged</p>'+
       '<dl class="statement-import-summary statement-confirm-summary"><div><dt>Income</dt><dd>'+esc(statementMoney(totals.incomeMinor,currency))+'</dd></div><div><dt>Expenses</dt><dd>'+esc(statementMoney(totals.expenseMinor,currency))+'</dd></div></dl>'+
-      '<p class="statement-import-status">'+(skipReview?'You accept these transactions without reviewing each one; they may contain errors.':'I have reviewed the selected transactions and any duplicate warnings.')+'</p>'+
+      '<p class="statement-import-status">I have reviewed the selected transactions and any duplicate warnings.</p>'+
       '<div class="actions"><button class="btn ghost small" type="button" id="statementConfirmCancel" onclick="closeModal()">Cancel</button><button class="btn small" type="button" id="statementConfirmImport">Import transactions</button></div>');
     var modal=document.getElementById("modal");
     modal.setAttribute("aria-label","Confirm statement import");

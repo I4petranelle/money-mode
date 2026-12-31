@@ -224,7 +224,7 @@ function createStatementImportService({ cipher, reserveImport, writeImportTransa
 
   function validateApproval({ token, subject, edits, statementDate, confirmation, acceptUnreviewed, expectedDuplicates, existingTransactions, profileCurrency }) {
     if (confirmation !== true) throw new ImportReviewError('Explicit confirmation is required.');
-    if (acceptUnreviewed !== undefined && typeof acceptUnreviewed !== 'boolean') throw new ImportReviewError('Review details are invalid.');
+    if (acceptUnreviewed !== undefined && acceptUnreviewed !== false) throw new ImportReviewError('Review all selected transactions before importing.');
     const payload = getToken(cipher, token, subject, now());
     validateProfileCurrency(payload, profileCurrency);
     const review = reviewPayload(payload, edits, existingTransactions, statementDate);
@@ -239,9 +239,8 @@ function createStatementImportService({ cipher, reserveImport, writeImportTransa
       }
     }
     for (const row of selected) {
-      if (acceptUnreviewed && row.duplicate.status !== 'new') throw new ImportReviewError('Review duplicate warnings before importing.');
-      if (acceptUnreviewed && (!row.date || !row.description.trim() || !row.type || !row.category)) throw new ImportReviewError('A selected transaction needs more information.');
-      if (row.requiresReview && !row.reviewed && !acceptUnreviewed) throw new ImportReviewError('Review all selected transactions marked for attention.');
+      if (!row.reviewed) throw new ImportReviewError('Review all selected transactions before importing.');
+      if (!row.date || !row.description.trim() || !row.type || !row.category) throw new ImportReviewError('A selected transaction needs more information.');
       if (row.duplicate.status === 'requires-review') throw new ImportReviewError('A selected transaction needs more information.');
       if (row.duplicate.status === 'exact-duplicate' && (!row.reviewed || !row.duplicateOverride)) throw new ImportReviewError('Confirm any exact duplicates before importing.');
       if (row.duplicate.status === 'possible-duplicate' && !row.reviewed) throw new ImportReviewError('Review possible duplicates before importing.');

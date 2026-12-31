@@ -76,7 +76,7 @@ function getRuntime() {
     return readSpreadsheet(makeSheets(token), connection.spreadsheet_id);
   };
   const recoverImport = createImportRecovery({ store, readRecords });
-  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, statementImport, recoverImport, origin };
+  runtime = { auth, provision, readRecords, claimStatementUpload: subject => store.claimStatementUpload(subject), getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, statementImport, recoverImport, origin };
   return runtime;
 }
 

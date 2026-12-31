@@ -73,10 +73,11 @@ function sendFailure(res, error) {
   if (error instanceof ImportExpiredError) return res.status(410).json({ error: error.message });
   if (error instanceof ImportReviewError) return res.status(409).json({ error: error.message });
   if (error instanceof TransactionConflictError) return res.status(409).json({ error: 'The spreadsheet is busy or needs review. Refresh and check before retrying.' });
-  return res.status(503).json({ error: 'Statement import is temporarily unavailable. No statement details were logged.' });
+  console.error('Statement import: unexpected failure');
+  return res.status(503).json({ error: 'Statement import is temporarily unavailable.' });
 }
 
-function createStatementUploadHandler({ auth, origin, readRecords, statementImport }) {
+function createStatementUploadHandler({ auth, origin, readRecords, claimStatementUpload, statementImport }) {
   return async function handleUpload(req, res) {
     setPrivateHeaders(res);
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
@@ -84,9 +85,17 @@ function createStatementUploadHandler({ auth, origin, readRecords, statementImpo
     if (!/^application\/pdf(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'Upload a PDF file.' });
     const filename = req.headers['x-statement-filename'];
     if (typeof filename !== 'string' || filename.length > 255 || !/\.pdf$/i.test(filename)) return res.status(400).json({ error: 'Choose a PDF file with a .pdf extension.' });
+    if (req.headers['x-statement-consent'] !== 'yes') return res.status(400).json({ error: 'Please consent to processing your statement before uploading.' });
     try {
-      const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
-      if (response) return res.status(response.status).json({ error: response.error });
+      const session = await auth.getSession(readCookie(req.headers.cookie, SESSION_COOKIE));
+      if (!session) return res.status(401).json({ error: 'Sign in to import a statement.' });
+      if (session.privacy_version !== PRIVACY_VERSION) return res.status(403).json({ error: 'Review the privacy notice before continuing.' });
+      if (!await claimStatementUpload(session.google_subject)) {
+        res.setHeader('Retry-After', '1800');
+        return res.status(429).json({ error: 'Upload limit reached. Try again in 30 minutes.' });
+      }
+      const records = await readRecords(session.google_subject);
+      if (!records || !Array.isArray(records.Profile) || records.Profile.length !== 1) return res.status(409).json({ error: 'Complete spreadsheet setup before importing a statement.' });
       const pdfBuffer = await readPdfRequest(req);
       const result = await statementImport.createReview({
         pdfBuffer,
