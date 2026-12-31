@@ -502,6 +502,7 @@ html[data-deployment="production"] .testing-notice{display:none}
 }
 .statement-import-card{margin-bottom:14px}
 .statement-bank-brand{display:flex;align-items:center;gap:10px;font-weight:700}
+.statement-bank-brand[hidden]{display:none}
 .statement-bank-brand img{width:38px;height:38px;object-fit:contain;border-radius:50%}
 .statement-drop-zone{border:1px dashed var(--blue-pale);border-radius:14px;background:var(--blue-soft);padding:20px;text-align:center}
 .statement-drop-zone.drag-over{border-color:var(--blue);background:#e2eefb}
@@ -1129,8 +1130,10 @@ function cancelStatementImport(){
 function renderStatementImportUpload(error){
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Transactions","Import statement","Upload a text-based bank statement PDF for secure review.",'<button class="btn ghost" onclick="cancelStatementImport()">Back to transactions</button>')+
-    '<section class="card statement-import-card"><div class="statement-bank-brand"><img src="/republic-bank-logo.jpg" alt=""><span>Republic Bank Limited · Trinidad &amp; Tobago</span></div><p class="muted">Text-based PDFs only. Scanned PDFs and OCR are not supported.</p><label class="field" for="statementBank"><span>Bank</span><select id="statementBank"><option value="">Detect automatically</option><option value="republic-bank-tt">Republic Bank Limited · Trinidad &amp; Tobago</option></select></label><p class="fineprint">If the bank name is an image, select your bank before uploading.</p><div class="statement-drop-zone" id="statementDropZone"><strong>Drop a PDF statement here</strong><p class="muted">PDF only · maximum 3.5 MB · up to 50 pages. The original PDF is read for this request and is not retained.</p><label for="statementPdfFile" class="field"><span>Choose statement PDF</span><input id="statementPdfFile" type="file" accept=".pdf,application/pdf" aria-describedby="statementImportProgress"></label></div><progress id="statementImportProgressBar" max="100" value="0" style="display:none;width:100%;margin-top:12px"></progress><p class="statement-import-status'+(error?' error':'')+'" id="statementImportProgress" role="'+(error?'alert':'status')+'">'+(error?esc(error):"Select a PDF to begin. Your transactions will not be saved until you approve them.")+'</p></section>';
-  var fileInput=document.getElementById("statementPdfFile"),dropZone=document.getElementById("statementDropZone");
+    '<section class="card statement-import-card"><div class="statement-bank-brand" id="statementBankBrand" hidden><img src="/republic-bank-logo.jpg" alt=""><span>Republic Bank Limited · Trinidad &amp; Tobago</span></div><p class="muted">Text-based PDFs only. Scanned PDFs and OCR are not supported.</p><label class="field" for="statementBank"><span>Bank</span><select id="statementBank"><option value="">Detect automatically</option><option value="republic-bank-tt">Republic Bank Limited · Trinidad &amp; Tobago</option></select></label><p class="fineprint">If the bank name is an image, select your bank before uploading.</p><div class="statement-drop-zone" id="statementDropZone"><strong>Drop a PDF statement here</strong><p class="muted">PDF only · maximum 3.5 MB · up to 50 pages. The original PDF is read for this request and is not retained.</p><label for="statementPdfFile" class="field"><span>Choose statement PDF</span><input id="statementPdfFile" type="file" accept=".pdf,application/pdf" aria-describedby="statementImportProgress"></label></div><progress id="statementImportProgressBar" max="100" value="0" style="display:none;width:100%;margin-top:12px"></progress><p class="statement-import-status'+(error?' error':'')+'" id="statementImportProgress" role="'+(error?'alert':'status')+'">'+(error?esc(error):"Select a PDF to begin. Your transactions will not be saved until you approve them.")+'</p></section>';
+  var fileInput=document.getElementById("statementPdfFile"),dropZone=document.getElementById("statementDropZone"),bankSelect=document.getElementById("statementBank"),bankBrand=document.getElementById("statementBankBrand");
+  function updateBankBrand(){bankBrand.hidden=bankSelect.value!=="republic-bank-tt"}
+  bankSelect.addEventListener("change",updateBankBrand);updateBankBrand();
   fileInput.addEventListener("change",function(){if(fileInput.files&&fileInput.files[0]){var file=fileInput.files[0];fileInput.value="";uploadStatementPdf(file)}});
   dropZone.addEventListener("dragover",function(event){event.preventDefault();dropZone.classList.add("drag-over")});
   dropZone.addEventListener("dragleave",function(){dropZone.classList.remove("drag-over")});
@@ -1160,7 +1163,7 @@ function uploadStatementPdf(file){
     statementImportBusy=false;
     var result=null;try{result=JSON.parse(request.responseText)}catch(problem){}
     if(request.status!==201||!result||!result.token||!result.review){setStatementImportProgress(result&&result.error||"The PDF could not be processed. Check the file and try again.",true);return}
-    statementImportState={token:result.token,review:result.review};
+    statementImportState={token:result.token,review:result.review,selectedBank:bank};
     statementImportMessage="";
     renderStatementImportChoice();
   };
@@ -1193,7 +1196,7 @@ function renderStatementImportChoice(){
   var flagged=review.transactions.filter(function(row,index){return edits[index].selected&&row.requiresReview}).length;
   var dashboard=document.getElementById("accountDashboard");
   dashboard.innerHTML=header("Transactions","Statement ready","Would you like to review each transaction?",'<button class="btn ghost small" onclick="cancelStatementImport()">Cancel</button>')+
-    '<section class="card statement-import-card"><div class="statement-bank-brand"><img src="/republic-bank-logo.jpg" alt=""><span>Republic Bank Limited</span></div><p>'+eligible+' eligible transaction(s) · '+(edits.length-eligible)+' excluded</p><p class="muted">Duplicates and transactions needing information are excluded. '+flagged+' eligible transaction(s) have review flags.'+(review.statement.bankIdentification==="user-selected"?' The bank was selected manually.':'')+'</p>'+
+    '<section class="card statement-import-card"><div class="statement-bank-brand">'+(statementImportState.selectedBank==="republic-bank-tt"?'<img src="/republic-bank-logo.jpg" alt="">':'')+'<span>Republic Bank Limited</span></div><p>'+eligible+' eligible transaction(s) · '+(edits.length-eligible)+' excluded</p><p class="muted">Duplicates and transactions needing information are excluded. '+flagged+' eligible transaction(s) have review flags.'+(review.statement.bankIdentification==="user-selected"?' The bank was selected manually.':'')+'</p>'+
     (!review.validation.valid?'<p class="statement-import-status error" role="alert">Statement validation needs attention before import.</p>':'')+
     '<p class="statement-import-status" id="statementImportMessage" role="status"></p><div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="renderStatementImportReview()">Review transactions</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport(true)" '+(!eligible||!review.validation.valid||accountWriteBlocked?'disabled':'')+'>Import without review</button></div></section>';
   setAccountNavigation("activity");

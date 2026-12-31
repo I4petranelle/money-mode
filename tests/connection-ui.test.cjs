@@ -70,7 +70,8 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   const file = { name: 'statement.pdf', size: 100, type: 'application/pdf' };
   fixture.elements.statementPdfFile = { files: [file], value: 'statement.pdf', addEventListener(name, callback) { listeners[name] = callback; } };
   fixture.elements.statementDropZone = { classList: makeClassList(), addEventListener() {} };
-  fixture.elements.statementBank = { value: 'republic-bank-tt' };
+  fixture.elements.statementBank = { value: '', addEventListener(name, callback) { this.onChange = callback; } };
+  fixture.elements.statementBankBrand = { hidden: true };
   let request;
   fixture.context.XMLHttpRequest = class {
     constructor() { request = this; this.headers = {}; this.upload = {}; }
@@ -83,6 +84,15 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.context.renderStatementImportUpload();
   assert.match(fixture.dashboard.innerHTML, /Detect automatically/);
   assert.match(fixture.dashboard.innerHTML, /src="\/republic-bank-logo\.jpg"/);
+  assert.equal(fixture.elements.statementBankBrand.hidden, true);
+  fixture.elements.statementBank.value = 'republic-bank-tt';
+  fixture.elements.statementBank.onChange();
+  assert.equal(fixture.elements.statementBankBrand.hidden, false);
+  fixture.elements.statementBank.value = '';
+  fixture.elements.statementBank.onChange();
+  assert.equal(fixture.elements.statementBankBrand.hidden, true);
+  fixture.elements.statementBank.value = 'republic-bank-tt';
+  fixture.elements.statementBank.onChange();
   assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /Scanned PDFs and OCR are not supported/);
   listeners.change();
@@ -94,8 +104,10 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.context.renderStatementImportChoice = () => { choiceShown = true; };
   request.status = 201;
   request.responseText = JSON.stringify({ token: { ciphertext: 'encrypted' }, review: { transactions: [] } });
+  fixture.elements.statementBank.value = '';
   request.onload();
   assert.equal(choiceShown, true);
+  assert.equal(fixture.context.statementImportState.selectedBank, 'republic-bank-tt');
 });
 
 test('statement review sends a user-entered statement date when rechecking', async () => {
@@ -314,6 +326,10 @@ test('statement choice offers individual review or confirmation without reviewin
   assert.match(fixture.dashboard.innerHTML, /Review transactions/);
   assert.match(fixture.dashboard.innerHTML, /Import without review/);
   assert.match(fixture.dashboard.innerHTML, /bank was selected manually/i);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /republic-bank-logo\.jpg/);
+  fixture.context.statementImportState.selectedBank = 'republic-bank-tt';
+  fixture.context.renderStatementImportChoice();
+  assert.match(fixture.dashboard.innerHTML, /republic-bank-logo\.jpg/);
 });
 
 test('import without review confirms first and excludes duplicate warnings', async () => {
