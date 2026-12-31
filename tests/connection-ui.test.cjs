@@ -269,6 +269,10 @@ test('statement review presents a compact heading and select-all control', () =>
   fixture.context.renderStatementImportReview();
   assert.match(fixture.dashboard.innerHTML, /<th scope="col">Exchange rate<\/th>/);
   assert.match(fixture.dashboard.innerHTML, /<td data-label="Exchange rate">/);
+  fixture.context.statementImportBusy = true;
+  fixture.dashboard.innerHTML = 'Saving';
+  fixture.context.renderStatementImportReview();
+  assert.equal(fixture.dashboard.innerHTML, 'Saving');
 });
 
 function prepareStatementApproval(confirm) {
@@ -291,13 +295,14 @@ function prepareStatementApproval(confirm) {
   fixture.context.statementImportState = { token: { ciphertext: 'encrypted' }, review };
   fixture.context.accountRecords = { Profile: [{ id: 'profile-one', currency: 'TTD' }] };
   fixture.context.setAccountNavigation = () => {};
-  fixture.context.setStatementImportReviewMessage = () => {};
   fixture.context.refreshAccountView = () => {};
   fixture.context.toast = () => {};
   fixture.context.renderStatementImportReview = () => { fixture.renderedReview = true; };
   fixture.context.window.confirm = message => { prompts.push(message); return confirm; };
   fixture.elements.statementImportApprove = { disabled: false };
   fixture.elements.statementImportDate = { value: '2025-02-05' };
+  fixture.elements.statementImportMessage = { textContent: '', classList: makeClassList(), setAttribute() {} };
+  fixture.elements.statementImportLoader = { hidden: true };
   fixture.context.document.createElement = () => ({ setAttribute() {} });
   fixture.dashboard.insertBefore = node => { fixture.resultNode = node; };
   fixture.context.postStatementImport = async (url, body) => {
@@ -355,6 +360,44 @@ test('canceling import confirmation never approves or records review', async () 
   assert.equal(calls.length, 1);
   assert.ok(calls[0].body.edits.every(edit => !edit.reviewed));
   assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+  assert.equal(fixture.elements.statementImportLoader.hidden, true);
+});
+
+test('statement import shows a loader until saving and read-back finish', async () => {
+  const { fixture } = prepareStatementApproval(true);
+  const post = fixture.context.postStatementImport;
+  const fetch = fixture.context.fetch;
+  let release, releaseRead;
+  fixture.context.postStatementImport = (url, body) => url.endsWith('/approve')
+    ? new Promise(resolve => { release = () => resolve(post(url, body)); })
+    : post(url, body);
+  fixture.context.fetch = (url, options) => new Promise(resolve => { releaseRead = () => resolve(fetch(url, options)); });
+  const saving = fixture.context.approveStatementImport(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fixture.elements.statementImportLoader.hidden, false);
+  assert.equal(fixture.elements.statementImportMessage.textContent, 'Saving transactions…');
+  assert.equal(fixture.elements.statementImportApprove.disabled, true);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fixture.elements.statementImportLoader.hidden, false);
+  releaseRead();
+  await saving;
+  assert.equal(fixture.elements.statementImportLoader.hidden, true);
+});
+
+test('manual transaction save shows a loader and restores the button on failure', async () => {
+  let resolveSave;
+  const fixture = loadApp(() => new Promise(resolve => { resolveSave = resolve; }));
+  prepareTransactionForm(fixture);
+  fixture.elements.accountTxSave.innerHTML = 'Save transaction';
+  const saving = fixture.context.saveAccountTransaction({ preventDefault() {} });
+  assert.match(fixture.elements.accountTxSave.innerHTML, /inline-loader/);
+  assert.equal(fixture.elements.accountTxSave.disabled, true);
+  resolveSave({ ok: false, status: 400 });
+  await saving;
+  assert.equal(fixture.elements.accountTxSave.innerHTML, 'Save transaction');
+  assert.equal(fixture.elements.accountTxSave.disabled, false);
+  assert.match(fixture.elements.accountTxError.textContent, /not saved/i);
 });
 
 test('individual review needs one confirmation for selected rows, not another click for selection changes', async () => {

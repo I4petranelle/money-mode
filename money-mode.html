@@ -38,7 +38,7 @@ h1,h2,h3{letter-spacing:-.02em}
 button,.btn,[role="button"]{transition:transform .18s ease,background-color .18s ease,border-color .18s ease,box-shadow .18s ease}
 button:active,.btn:active,[role="button"]:active{transform:scale(.98)}
 .stat-value,.amount,.position-row strong,.networth-callout strong{transition:color .22s ease,transform .22s ease}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.connection-loader,.connection-loader img{animation:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.connection-loader,.connection-loader img,.inline-loader{animation:none}}
 .app{min-height:100vh;background:var(--bg)}
 .account-view{min-height:100vh;background:var(--bg)}
 .account-header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:30}
@@ -57,6 +57,8 @@ button:active,.btn:active,[role="button"]:active{transform:scale(.98)}
 .connection-loader{width:36px;height:36px;border:3px solid var(--blue-pale);border-top-color:var(--blue);border-radius:50%;padding:3px;flex:0 0 auto;animation:connection-spin 1s linear infinite}
 .connection-loader[hidden]{display:none}
 @keyframes connection-spin{to{transform:rotate(360deg)}}
+.inline-loader{display:inline-block;width:16px;height:16px;flex:0 0 16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:connection-spin 1s linear infinite}
+.inline-loader[hidden]{display:none}
 .google-signin{display:flex;width:100%;align-items:center;justify-content:center;gap:11px;min-height:52px;padding:12px 18px;border:1px solid var(--ink-2);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:700;text-decoration:none}
 .google-signin:hover{background:var(--surface-2);border-color:var(--blue);color:var(--blue)}
 .google-signin:focus-visible{outline:3px solid var(--blue-pale);outline-offset:3px}
@@ -526,6 +528,7 @@ html[data-deployment="production"] .testing-notice{display:none}
 .statement-mobile-toggle,.statement-review-pagination,.statement-mobile-hint{display:none}
 .statement-import-status{margin:10px 0;color:var(--muted);font-size:13px}
 .statement-import-status.error{color:var(--red)}
+.statement-import-feedback{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .statement-import-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
 .statement-review-select-all{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;margin-bottom:8px}
 .statement-validation-errors{color:var(--red);margin:8px 0;padding-left:20px;font-size:13px}
@@ -1176,6 +1179,9 @@ function statementDuplicateLabel(status){
 function statementReviewPagination(){
   return '<nav class="statement-review-pagination" aria-label="Transaction review pages"><button class="btn ghost small" type="button" data-page-previous onclick="changeStatementReviewPage(-1)">Previous</button><span data-page-status aria-live="polite"></span><button class="btn ghost small" type="button" data-page-next onclick="changeStatementReviewPage(1)">Next</button></nav>';
 }
+function statementImportFeedback(){
+  return '<div class="statement-import-feedback"><span class="inline-loader" id="statementImportLoader" aria-hidden="true" hidden></span><p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p></div>';
+}
 function statementQuickEdits(review){
   return review.transactions.map(function(row){
     return {
@@ -1192,11 +1198,11 @@ function renderStatementImportChoice(){
   dashboard.innerHTML=header("Transactions","Statement ready","Would you like to review each transaction?",'<button class="btn ghost small" onclick="cancelStatementImport()">Cancel</button>')+
     '<section class="card statement-import-card"><div class="statement-bank-brand">'+(statementImportState.selectedBank==="republic-bank-tt"?'<img src="/republic-bank-logo.jpg" alt="">':'')+'<span>Republic Bank Limited</span></div><p>'+eligible+' eligible transaction(s) · '+(edits.length-eligible)+' excluded</p><p class="muted">Duplicates and transactions needing information are excluded. '+flagged+' eligible transaction(s) have review flags.'+(review.statement.bankIdentification==="user-selected"?' The bank was selected manually.':'')+'</p>'+
     (!review.validation.valid?'<p class="statement-import-status error" role="alert">Statement validation needs attention before import.</p>':'')+
-    '<p class="statement-import-status" id="statementImportMessage" role="status"></p><div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="renderStatementImportReview()">Review transactions</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport(true)" '+(!eligible||!review.validation.valid||accountWriteBlocked?'disabled':'')+'>Import without review</button></div></section>';
+    statementImportFeedback()+'<div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="renderStatementImportReview()">Review transactions</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport(true)" '+(!eligible||!review.validation.valid||accountWriteBlocked?'disabled':'')+'>Import without review</button></div></section>';
   setAccountNavigation("activity");
 }
 function renderStatementImportReview(){
-  if(!statementImportState)return;
+  if(!statementImportState||statementImportBusy)return;
   var review=statementImportState.review,statement=review.statement,dashboard=document.getElementById("accountDashboard");
   var showExchangeRate=!(statement.currency&&accountRecords&&accountRecords.Profile&&accountRecords.Profile[0]&&statement.currency===accountRecords.Profile[0].currency);
   var validation=review.validation;
@@ -1218,7 +1224,7 @@ function renderStatementImportReview(){
   }).join("");
   dashboard.innerHTML=header("Transactions","Review statement","Only selected transactions are saved after approval.",'<button class="btn ghost small" aria-label="Back to transactions" onclick="cancelStatementImport()">Back</button>')+
     '<section class="card statement-import-card"><div class="badge">Republic Bank Limited</div>'+(statement.bankIdentification==="user-selected"?'<p class="statement-import-status">Bank selected manually; review each transaction.</p>':'')+'<dl class="statement-import-summary"><div><dt>Statement period</dt><dd>'+esc(statementDisplayDate(statement.statementPeriod.startDate))+' – '+esc(statementDisplayDate(statement.statementPeriod.endDate))+'</dd></div><div><dt><label for="statementImportDate">Statement date</label></dt><dd><input id="statementImportDate" type="date" value="'+esc(statement.statementDate||"")+'"></dd></div><div><dt>Currency</dt><dd>'+esc(statement.currency||"Not identified")+'</dd></div><div><dt>Transactions</dt><dd>'+review.transactions.length+'</dd></div><div><dt>Opening balance</dt><dd>'+statementMoney(statement.openingBalanceMinor,statement.currency)+'</dd></div><div><dt>Credits</dt><dd>'+statementMoney(statement.totalCreditsMinor,statement.currency)+'</dd></div><div><dt>Debits</dt><dd>'+statementMoney(statement.totalDebitsMinor,statement.currency)+'</dd></div><div><dt>Closing balance</dt><dd>'+statementMoney(statement.closingBalanceMinor,statement.currency)+'</dd></div></dl><p class="statement-import-status" role="status">Balance validation: <strong>'+(validation.valid?"Passed":"Needs attention")+'</strong></p>'+(errors?'<ul class="statement-validation-errors">'+errors+'</ul>':'')+'</section>'+
-    '<section class="card"><div class="section-title"><h3>Transactions</h3><button class="btn ghost small" type="button" onclick="refreshStatementReview()">Recheck</button></div><label class="statement-review-select-all"><input id="statementSelectAll" type="checkbox" onchange="selectAllStatementRows(this.checked)"> Select all ('+review.transactions.length+')</label><p class="fineprint statement-desktop-hint">Scroll sideways for details.</p><p class="fineprint statement-mobile-hint">Tap a transaction for details.</p>'+statementReviewPagination()+'<div class="statement-review-scroll"><table class="statement-review-table"><thead><tr><th scope="col">Select</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Original amount</th>'+(showExchangeRate?'<th scope="col">Exchange rate</th>':'')+'<th scope="col">Converted amount</th><th scope="col">Duplicate status</th><th scope="col">Review note</th></tr></thead><tbody id="statementImportRows">'+rows+'</tbody></table></div>'+statementReviewPagination()+'<p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p><div class="statement-import-summary" id="statementImportSelectionSummary"></div><div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="cancelStatementImport()">Cancel</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport()" '+(accountWriteBlocked?'disabled':'')+'>Review selected</button></div></section>';
+    '<section class="card"><div class="section-title"><h3>Transactions</h3><button class="btn ghost small" type="button" onclick="refreshStatementReview()">Recheck</button></div><label class="statement-review-select-all"><input id="statementSelectAll" type="checkbox" onchange="selectAllStatementRows(this.checked)"> Select all ('+review.transactions.length+')</label><p class="fineprint statement-desktop-hint">Scroll sideways for details.</p><p class="fineprint statement-mobile-hint">Tap a transaction for details.</p>'+statementReviewPagination()+'<div class="statement-review-scroll"><table class="statement-review-table"><thead><tr><th scope="col">Select</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Original amount</th>'+(showExchangeRate?'<th scope="col">Exchange rate</th>':'')+'<th scope="col">Converted amount</th><th scope="col">Duplicate status</th><th scope="col">Review note</th></tr></thead><tbody id="statementImportRows">'+rows+'</tbody></table></div>'+statementReviewPagination()+statementImportFeedback()+'<div class="statement-import-summary" id="statementImportSelectionSummary"></div><div class="statement-import-actions"><button class="btn ghost small" type="button" onclick="cancelStatementImport()">Cancel</button><button class="btn small" type="button" id="statementImportApprove" onclick="approveStatementImport()" '+(accountWriteBlocked?'disabled':'')+'>Review selected</button></div></section>';
   document.querySelectorAll("#statementImportRows [data-field]").forEach(function(element){function update(){updateStatementMobileSummary(element.closest("tr"));updateStatementSelectionSummary()}element.addEventListener("change",update);element.addEventListener("input",update)});
   document.querySelectorAll("#statementImportRows tr").forEach(updateStatementMobileSummary);
   changeStatementReviewPage(0);
@@ -1338,7 +1344,7 @@ async function approveStatementImport(skipReview){
   var edits,statementDate;
   try{edits=skipReview?statementQuickEdits(statementImportState.review):collectStatementEdits();statementDate=skipReview?(statementImportState.review.statement.statementDate||""):document.getElementById("statementImportDate").value}catch(problem){var issue=document.getElementById("statementImportMessage");issue.textContent=problem.message;issue.classList.add("error");issue.setAttribute("role","alert");return}
   var button=document.getElementById("statementImportApprove"),approvalStarted=false;
-  statementImportBusy=true;button.disabled=true;setStatementImportReviewMessage("Rechecking balances and duplicates…",false);
+  statementImportBusy=true;button.disabled=true;setStatementImportReviewMessage("Checking transactions…",false,true);
   try{
     var refreshed=await postStatementImport("/api/statement-import/review",{token:statementImportState.token,edits:edits,statementDate:statementDate});
     var changed=!sameStatementReview(statementImportState.review,refreshed.review);
@@ -1351,12 +1357,13 @@ async function approveStatementImport(skipReview){
     if(selected.some(function(row){return row.duplicate.status==="exact-duplicate"&&!row.duplicateOverride})){statementImportBusy=false;statementImportMessage="Confirm any exact duplicates in their transaction details before importing.";renderStatementImportReview();return}
     var totals=refreshed.review.totals;
     var confirmation="Import "+totals.selectedCount+" transaction(s) and exclude "+totals.excludedCount+"? "+totals.flaggedCount+" selected item(s) are flagged.\n\nIncome: "+statementMoney(totals.incomeMinor,accountRecords.Profile[0].currency)+"\nExpenses: "+statementMoney(totals.expenseMinor,accountRecords.Profile[0].currency)+"\n\n"+(skipReview?"You are accepting these transactions without reviewing each one. They may contain errors.":"By confirming, you acknowledge that you reviewed each selected transaction and any duplicate warnings.")+" Only selected transactions will be saved.";
-    if(!window.confirm(confirmation)){statementImportBusy=false;button.disabled=false;setStatementImportReviewMessage("",false);return}
+    setStatementImportReviewMessage("",false);
+    if(!window.confirm(confirmation)){statementImportBusy=false;button.disabled=false;return}
     if(!skipReview)edits=edits.map(function(edit){return edit.selected?Object.assign({},edit,{reviewed:true}):edit});
     var expectedDuplicates=selected.map(function(row){return {id:row.id,status:row.duplicate.status,reason:row.duplicate.reason}});
     try{sessionStorage.setItem(pendingTransactionKey(accountRecords),"import:"+selected.map(function(row){return row.id}).join(","))}
     catch(problem){statementImportBusy=false;button.disabled=false;statementImportMessage="This browser cannot safely track the approval. Enable session storage and try again.";renderStatementImportReview();return}
-    setStatementImportReviewMessage("Saving approved transactions through the existing transaction writer…",false);
+    setStatementImportReviewMessage("Saving transactions…",false,true);
     var approved;
     try{approvalStarted=true;approved=await postStatementImport("/api/statement-import/approve",{token:statementImportState.token,edits:edits,statementDate:statementDate,confirmation:true,acceptUnreviewed:Boolean(skipReview),expectedDuplicates:expectedDuplicates})}
     catch(problem){
@@ -1370,6 +1377,7 @@ async function approveStatementImport(skipReview){
     var recordsResult=await recordsResponse.json();
     if(!recordsResult.records||!approved.result.savedIds.every(function(id){return recordsResult.records.Transactions.some(function(tx){return tx.id===id})}))throw new Error("The saved transactions could not be confirmed. Check your Sheet before retrying.");
     try{sessionStorage.removeItem(pendingTransactionKey(accountRecords))}catch(storageProblem){}
+    setStatementImportReviewMessage("",false);
     statementImportBusy=false;statementImportState=null;statementImportMessage="";
     refreshAccountView(recordsResult.records);
     var resultNode=document.createElement("section");
@@ -1386,8 +1394,9 @@ async function approveStatementImport(skipReview){
     renderStatementImportReview();
   }
 }
-function setStatementImportReviewMessage(message,error){
-  var status=document.getElementById("statementImportMessage");
+function setStatementImportReviewMessage(message,error,busy){
+  var status=document.getElementById("statementImportMessage"),loader=document.getElementById("statementImportLoader");
+  if(loader)loader.hidden=!busy;
   if(status){status.textContent=message;status.classList.toggle("error",Boolean(error));status.setAttribute("role",error?"alert":"status")}
 }
 function filterAccountTransactions(type,element){
@@ -1466,7 +1475,8 @@ async function submitAccountTransaction(transaction,successMessage){
   if(accountTxSaving||accountWriteBlocked||!accountRecords||!accountTxRequestId)return;
   var error=document.getElementById("accountTxError"),button=document.getElementById("accountTxSave"),isEvent=!!transaction.operation;
   try{sessionStorage.setItem(pendingTransactionKey(accountRecords),(isEvent?"event:":"")+accountTxRequestId)}catch(problem){error.textContent="This browser cannot safely track the save. Please enable session storage.";return}
-  accountTxSaving=true;button.disabled=true;error.textContent="Saving...";
+  var buttonLabel=button.innerHTML;
+  accountTxSaving=true;button.disabled=true;button.innerHTML='<span class="inline-loader" aria-hidden="true"></span> '+(transaction.operation==="delete"?"Deleting…":"Saving…");error.textContent=transaction.operation==="delete"?"Deleting…":"Saving…";
   try{
     var response=await fetch("/api/transactions",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(transaction)});
     if(!response.ok){
@@ -1482,7 +1492,7 @@ async function submitAccountTransaction(transaction,successMessage){
     accountTxSaving=false;closeModal();refreshAccountView(result.records);toast(successMessage);
   }catch(problem){
     accountWriteBlocked=true;error.textContent="The save could not be confirmed. Check your Sheet and contact support at info@gopetranelle.com before retrying.";
-  }finally{accountTxSaving=false;button.disabled=accountWriteBlocked}
+  }finally{accountTxSaving=false;button.disabled=accountWriteBlocked;button.innerHTML=buttonLabel}
 }
 function openAccountBudget(budgetId){
   if(!accountRecords||accountWriteBlocked){toast("Check your Sheet before adding another budget.");return}
