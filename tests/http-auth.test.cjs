@@ -27,7 +27,7 @@ test('callback sets an HTTP-only session and removes the OAuth cookie', async ()
   const res = response();
   await handler({ method: 'GET', query: { action: 'callback', code: 'code', state: 'state' }, headers: { cookie: '__Host-mm_oauth=browser' } }, res);
   assert.deepEqual(input, { state: 'state', code: 'code', browserToken: 'browser' });
-  assert.equal(res.location, 'https://app.example/?auth=connected');
+  assert.equal(res.location, 'https://app.example/app?auth=connected');
   assert.match(res.headers['Set-Cookie'][0], /Max-Age=0/);
   assert.match(res.headers['Set-Cookie'][1], /__Host-mm_session=session; Path=\/; HttpOnly; Secure; SameSite=Lax/);
 });

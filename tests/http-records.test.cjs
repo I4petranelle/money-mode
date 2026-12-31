@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createRecordsHandler } = require('../server/http-records.cjs');
 const { SpreadsheetDataError } = require('../server/google-sheets.cjs');
+const { PRIVACY_VERSION } = require('../server/privacy-policy.cjs');
 
 function response() {
   return { headers: {}, setHeader(name, value) { this.headers[name] = value; }, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } };
@@ -9,7 +10,7 @@ function response() {
 
 test('records are read only for the authenticated subject and never cached', async () => {
   let subject;
-  const handler = createRecordsHandler({ auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: '2026-12-23-v1' } : null }, readRecords: async value => { subject = value; return { Transactions: [] }; } });
+  const handler = createRecordsHandler({ auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: PRIVACY_VERSION } : null }, readRecords: async value => { subject = value; return { Transactions: [] }; } });
   const anonymous = response();
   await handler({ method: 'GET', headers: {} }, anonymous);
   assert.equal(anonymous.statusCode, 401);

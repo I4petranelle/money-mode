@@ -51,7 +51,7 @@ test('Google sign-in uses PKCE, a nonce, narrow scope and a browser-bound single
   assert.deepEqual(options.scope, ['openid', 'email', 'profile', DRIVE_FILE_SCOPE]);
   await assert.rejects(fixture.auth.complete({ state: options.state, browserToken: 'x'.repeat(43), code: 'code' }));
   const result = await fixture.auth.complete({ state: options.state, browserToken: start.browserToken, code: 'code' });
-  assert.deepEqual(fixture.getSaved(), ['google-subject', { token: 'encrypted', subject: 'google-subject' }, false]);
+  assert.deepEqual(fixture.getSaved(), ['google-subject', { token: 'encrypted', subject: 'google-subject' }]);
   assert.notEqual(fixture.getSession()[0], result.sessionToken);
   await assert.rejects(fixture.auth.complete({ state: options.state, browserToken: start.browserToken, code: 'code' }));
 });

@@ -1,0 +1,127 @@
+const assert = require('node:assert/strict');
+const { Readable } = require('node:stream');
+const test = require('node:test');
+const { createStatementUploadHandler, createStatementReviewHandler, createStatementApproveHandler, MAX_PDF_BYTES } = require('../server/http-statement-import.cjs');
+const { PRIVACY_VERSION } = require('../server/privacy-policy.cjs');
+
+function response() {
+  return {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.body = value; return this; }
+  };
+}
+
+function request(body, headers = {}) {
+  const req = Readable.from(Buffer.isBuffer(body) ? [body] : []);
+  if (body && !Buffer.isBuffer(body)) req.body = body;
+  req.method = 'POST';
+  req.headers = { origin: 'https://app.example', 'content-type': 'application/json', cookie: '__Host-mm_session=session', ...headers };
+  return req;
+}
+
+function dependencies(overrides = {}) {
+  const calls = [];
+  return {
+    calls,
+    auth: { getSession: async token => token === 'session' ? { google_subject: 'user-one', privacy_version: PRIVACY_VERSION } : null },
+    origin: 'https://app.example',
+    readRecords: async subject => {
+      calls.push(['readRecords', subject]);
+      return { Profile: [{ currency: 'TTD' }], Transactions: [] };
+    },
+    statementImport: {
+      createReview: async input => { calls.push(['createReview', input]); return { token: { ciphertext: 'encrypted' }, review: { transactions: [] } }; },
+      review: input => { calls.push(['review', input]); return { transactions: [] }; },
+      approve: async input => { calls.push(['approve', input]); return { saved: 1, skipped: 0, excluded: 0, warnings: 0, savedIds: ['id'] }; }
+    },
+    ...overrides
+  };
+}
+
+test('statement upload requires same-origin authenticated PDF with filename and privacy confirmation', async () => {
+  const deps = dependencies();
+  const handler = createStatementUploadHandler(deps);
+  const pdf = Buffer.from('%PDF-1.4 synthetic bytes');
+  const headers = { 'content-type': 'application/pdf', 'x-statement-filename': 'statement.pdf', 'content-length': String(pdf.length) };
+  const rejected = response();
+  await handler(request(pdf, { ...headers, origin: 'https://other.example' }), rejected);
+  assert.equal(rejected.statusCode, 403);
+  const wrongMime = response();
+  await handler(request(pdf, { ...headers, 'content-type': 'application/octet-stream' }), wrongMime);
+  assert.equal(wrongMime.statusCode, 415);
+  const wrongExtension = response();
+  await handler(request(pdf, { ...headers, 'x-statement-filename': 'statement.txt' }), wrongExtension);
+  assert.equal(wrongExtension.statusCode, 400);
+  const anonymous = response();
+  await handler(request(pdf, { ...headers, cookie: '' }), anonymous);
+  assert.equal(anonymous.statusCode, 401);
+  const accepted = response();
+  await handler(request(pdf, headers), accepted);
+  assert.equal(accepted.statusCode, 201);
+  assert.equal(accepted.headers['Cache-Control'], 'no-store');
+  assert.equal(deps.calls.find(call => call[0] === 'createReview')[1].subject, 'user-one');
+});
+
+test('statement upload enforces the request-size limit before processing', async () => {
+  const deps = dependencies();
+  const handler = createStatementUploadHandler(deps);
+  const res = response();
+  await handler(request(Buffer.from('%PDF-1.4'), {
+    'content-type': 'application/pdf',
+    'x-statement-filename': 'statement.pdf',
+    'content-length': String(MAX_PDF_BYTES + 1)
+  }), res);
+  assert.equal(res.statusCode, 413);
+  assert.equal(deps.calls.some(call => call[0] === 'createReview'), false);
+});
+
+test('review and approval are authenticated, no-store, same-origin POSTs', async () => {
+  const deps = dependencies();
+  const review = createStatementReviewHandler(deps);
+  const approve = createStatementApproveHandler(deps);
+  const reviewResponse = response();
+  await review(request({ token: { ciphertext: 'encrypted' }, edits: [] }), reviewResponse);
+  assert.equal(reviewResponse.statusCode, 200);
+  assert.equal(reviewResponse.headers['Cache-Control'], 'no-store');
+  assert.equal(deps.calls.find(call => call[0] === 'review')[1].subject, 'user-one');
+  assert.equal(deps.calls.find(call => call[0] === 'review')[1].profileCurrency, 'TTD');
+  const approveResponse = response();
+  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], confirmation: true }), approveResponse);
+  assert.equal(approveResponse.statusCode, 200);
+  assert.equal(approveResponse.body.result.savedIds[0], 'id');
+  assert.equal(deps.calls.find(call => call[0] === 'approve')[1].profileCurrency, 'TTD');
+  const anonymous = response();
+  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], confirmation: true }, { cookie: '' }), anonymous);
+  assert.equal(anonymous.statusCode, 401);
+  const crossOrigin = response();
+  await review(request({ token: { ciphertext: 'encrypted' } }, { origin: 'https://other.example' }), crossOrigin);
+  assert.equal(crossOrigin.statusCode, 403);
+});
+
+test('review accepts valid bounded payloads larger than one mebibyte', async () => {
+  const deps = dependencies();
+  const handler = createStatementReviewHandler(deps);
+  const res = response();
+  await handler(request({ token: { ciphertext: 'x'.repeat(1100000) }, edits: [] }), res);
+  assert.equal(res.statusCode, 200);
+});
+
+test('statement import endpoint errors do not reveal statement or provider details', async () => {
+  const deps = dependencies({
+    statementImport: {
+      createReview: async () => { throw new Error('confidential statement contents'); },
+      review() {},
+      approve() {}
+    }
+  });
+  const handler = createStatementUploadHandler(deps);
+  const res = response();
+  await handler(request(Buffer.from('%PDF-1.4'), {
+    'content-type': 'application/pdf',
+    'x-statement-filename': 'statement.pdf'
+  }), res);
+  assert.equal(res.statusCode, 503);
+  assert.doesNotMatch(JSON.stringify(res.body), /confidential statement contents/);
+});

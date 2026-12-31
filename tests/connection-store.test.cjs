@@ -33,7 +33,7 @@ test('successful session creation updates only login time and count on the accou
   assert.match(calls[0][0], /^WITH created_session AS/);
   assert.match(calls[0][0], /INSERT INTO user_sessions/);
   assert.match(calls[0][0], /last_login_at = NOW\(\), login_count = login_count \+ 1/);
-  assert.deepEqual(calls[0][1], ['session-hash', 'subject', expiresAt, false, null]);
+  assert.deepEqual(calls[0][1], ['session-hash', 'subject', expiresAt, false]);
 });
 
 test('login tracking failure is reported instead of silently losing the audit count', async () => {

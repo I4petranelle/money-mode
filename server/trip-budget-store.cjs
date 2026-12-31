@@ -31,11 +31,15 @@ function mapItem(row) {
 }
 
 function createTripBudgetStore(pool) {
-  async function getTripBudget() {
-    const settings = await pool.query('SELECT * FROM trip_budget_settings WHERE trip_id = $1', [TRIP_ID]);
+  async function readTripBudget(queryable) {
+    const settings = await queryable.query('SELECT * FROM trip_budget_settings WHERE trip_id = $1', [TRIP_ID]);
     if (!settings.rows.length) throw new Error('Trip budget is not initialized');
-    const items = await pool.query('SELECT * FROM trip_budget_items WHERE trip_id = $1 ORDER BY sort_order, item_id', [TRIP_ID]);
+    const items = await queryable.query('SELECT * FROM trip_budget_items WHERE trip_id = $1 ORDER BY sort_order, item_id', [TRIP_ID]);
     return { settings: mapSettings(settings.rows[0]), items: items.rows.map(mapItem) };
+  }
+
+  async function getTripBudget() {
+    return readTripBudget(pool);
   }
 
   async function replaceTripBudget({ travelerCount, exchangeRate, contingencyPercent, items }) {
@@ -59,8 +63,9 @@ function createTripBudgetStore(pool) {
           [item.id, TRIP_ID, item.category, item.name, item.date, item.amountCents, item.basis, item.scope, item.included, item.note, index]
         );
       }
+      const budget = await readTripBudget(client);
       await client.query('COMMIT');
-      return getTripBudget();
+      return budget;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

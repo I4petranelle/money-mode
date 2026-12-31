@@ -12,6 +12,7 @@ const { createGoalWriter, createGoalMutator } = require('./goal-write.cjs');
 const { readSpreadsheet } = require('./google-sheets.cjs');
 const { createTokenCipher } = require('./token-crypto.cjs');
 const { createTripBudgetStore } = require('./trip-budget-store.cjs');
+const { createStatementImportService } = require('./statement-import/import-review.cjs');
 
 let runtime;
 
@@ -56,6 +57,7 @@ function getRuntime() {
   const writeProfile = createProfileWriter({ store, cipher, makeSheets });
   const writeTransaction = createTransactionWriter({ store, cipher, makeSheets });
   const changeTransaction = createTransactionMutator({ store, cipher, makeSheets });
+  const statementImport = createStatementImportService({ cipher, writeTransaction });
   const writeBudget = createBudgetWriter({ store, cipher, makeSheets });
   const changeBudget = createBudgetMutator({ store, cipher, makeSheets });
   const writeBalance = createBalanceWriter({ store, cipher, makeSheets });
@@ -68,7 +70,7 @@ function getRuntime() {
     const token = cipher.decrypt(connection.encrypted_refresh_token, subject);
     return readSpreadsheet(makeSheets(token), connection.spreadsheet_id);
   };
-  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, origin };
+  runtime = { auth, provision, readRecords, getLoginStats: () => store.getLoginStats(), tripBudgetStore, acceptPrivacy, deleteAccount, writeProfile, writeTransaction, changeTransaction, writeBudget, changeBudget, writeBalance, changeBalance, writeGoal, changeGoal, statementImport, origin };
   return runtime;
 }
 

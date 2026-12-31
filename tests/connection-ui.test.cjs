@@ -3,6 +3,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { PRIVACY_VERSION } = require('../server/privacy-policy.cjs');
+
+function makeClassList(initial = []) {
+  const classes = new Set(initial);
+  return {
+    add(value) { classes.add(value); },
+    remove(value) { classes.delete(value); },
+    contains(value) { return classes.has(value); },
+    toggle(value, force) {
+      const next = force === undefined ? !classes.has(value) : Boolean(force);
+      if (next) classes.add(value);
+      else classes.delete(value);
+      return next;
+    }
+  };
+}
 
 function loadApp(fetch) {
   const html = fs.readFileSync(path.join(__dirname, '..', 'money-mode.html'), 'utf8');
@@ -11,12 +27,17 @@ function loadApp(fetch) {
   const actions = { innerHTML: '' };
   const accountMain = { classList: { add(value) { accountMain.hidden = value === 'hide'; }, remove() { accountMain.hidden = false; } } };
   const dashboard = { innerHTML: '', classList: { add(value) { dashboard.hidden = value === 'hide'; }, remove() { dashboard.hidden = false; } }, hidden: true };
-  const accountNav = { innerHTML: '', classList: { add() {}, remove() {} } };
+  const accountNavClasses = makeClassList(['hide']);
+  const accountNav = { innerHTML: '', classList: accountNavClasses };
+  const accountMobileNav = { innerHTML: '', classList: makeClassList(['hide']) };
+  const accountNavBackdrop = { classList: makeClassList() };
+  const accountMenuToggle = { attributes: {}, classList: makeClassList(['hide']), setAttribute(name, value) { this.attributes[name] = value; } };
   const privacyView = { innerHTML: '', classList: { add() {}, remove() {} } };
   const sessionValues = new Map();
   const sessionStorage = { getItem(key) { return sessionValues.get(key) || null; }, setItem(key, value) { sessionValues.set(key, value); }, removeItem(key) { sessionValues.delete(key); } };
-  const elements = { connectionLoader: { hidden: true } };
+  const elements = { connectionLoader: { hidden: true }, accountMobileNav, accountNavBackdrop, accountMenuToggle };
   const document = {
+    body: { classList: makeClassList() },
     documentElement: { dataset: { deployment: 'preview' } },
     getElementById(id) { return elements[id] || (id === 'googleConnectionStatus' ? status : id === 'googleConnectionActions' ? actions : id === 'accountMain' ? accountMain : id === 'accountDashboard' ? dashboard : id === 'accountNav' ? accountNav : id === 'privacyView' ? privacyView : { addEventListener() {} }); },
     addEventListener() {}
@@ -24,11 +45,11 @@ function loadApp(fetch) {
   const wrappedFetch = async (url, options) => {
     const response = await fetch(url, options);
     if (!response.ok || !response.json || !['/api/auth/session', '/api/records'].includes(url)) return response;
-    return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: '2026-12-23-v1' } : { privacyRequired: false }), ...await response.json() }) };
+    return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: PRIVACY_VERSION } : { privacyRequired: false }), ...await response.json() }) };
   };
   const context = vm.createContext({ document, sessionStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
   vm.runInContext(script, context);
-  return { context, status, actions, accountMain, dashboard, accountNav, sessionStorage, elements, privacyView };
+  return { context, status, actions, accountMain, dashboard, accountNav, accountMobileNav, accountNavBackdrop, accountMenuToggle, sessionStorage, elements, privacyView, body: document.body };
 }
 
 function prepareTransactionForm(fixture) {
@@ -520,4 +541,26 @@ test('goal editing confirms its history event', async () => {
   await fixture.context.saveAccountGoal({ preventDefault() {} });
   assert.equal(submitted.operation, 'edit'); assert.equal(submitted.replacement.progressMinor, 7500);
   assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});
+
+test('mobile bottom nav shows the 5 tabs in order and hides when signed out', () => {
+  const fixture = loadApp(async () => ({ ok: true }));
+  fixture.context.toggleAccountMenu();
+  assert.equal(fixture.accountNavBackdrop.classList.contains('show'), false);
+  assert.equal(fixture.body.classList.contains('menu-open'), false);
+  fixture.context.setAccountNavigation('dashboard');
+  const labels = Array.from(fixture.accountMobileNav.innerHTML.matchAll(/<button[^>]*>[\s\S]*?<\/svg>([^<]+)<\/button>/g), match => match[1]);
+  assert.deepEqual(labels, ['Overview', 'Transactions', 'Dashboard', 'Budget', 'Rewards']);
+  assert.match(fixture.accountMobileNav.innerHTML, /data-nav-page="dashboard" class="active" aria-current="page"/);
+  assert.equal(fixture.accountMenuToggle.classList.contains('hide'), false);
+  assert.equal(fixture.accountMobileNav.classList.contains('hide'), false);
+  fixture.context.toggleAccountMenu();
+  assert.equal(fixture.accountNav.classList.contains('open'), true);
+  assert.equal(fixture.accountNavBackdrop.classList.contains('show'), true);
+  assert.equal(fixture.accountMenuToggle.attributes['aria-expanded'], 'true');
+  fixture.context.hideAccountNavigation();
+  assert.equal(fixture.accountNav.classList.contains('hide'), true);
+  assert.equal(fixture.accountMobileNav.classList.contains('hide'), true);
+  assert.equal(fixture.accountMenuToggle.classList.contains('hide'), true);
+  assert.equal(fixture.body.classList.contains('menu-open'), false);
 });

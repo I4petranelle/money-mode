@@ -46,13 +46,11 @@ financial records stay in Google Sheets. A separate shared trip budget is stored
 in Neon for the public trip page; it is group-planning data, not an account's
 personal budget.
 
-Vercel builds apply the schema before serving the deployment: Preview uses only
-`MONEY_MODE_DATABASE_URL`, and Production uses only `DATABASE_URL`. Each script
-checks `VERCEL_ENV` and an explicit environment flag. A failed migration stops
-that deployment before the new app is built. For local Preview troubleshooting,
-pull Preview variables to the ignored `.env.preview.local` file, then run
-`node --env-file=.env.preview.local scripts/apply-preview-schema.cjs --preview`.
-Do not pull or expose the Production database secret locally.
+Preview builds do not run database migrations or trip-budget seeds, preserving
+the existing staging data. The staging schema must already be compatible with
+the app; any schema changes require a separate, reviewed database operation.
+Production builds apply the schema and seed using only `DATABASE_URL`; a failed
+migration stops the deployment.
 
 The connection record also stores the timestamp and running count of successful
 sign-ins. It does not store an email address or name, and it does not retain a
@@ -115,7 +113,7 @@ keys available during key rotation until their tokens have been re-encrypted.
 After profile setup, users must acknowledge the privacy notice before the app
 returns or changes financial records. The connection table stores the notice
 version and acknowledgment time, not the contents of the notice or financial
-records. The notice is also available at `/?privacy=1`. Apply the updated
+records. The notice is also available at `/privacy`. Apply the updated
 schema before deploying the privacy flow to any environment.
 
 The legal operator's full identity, applicable legal requirements, and notice

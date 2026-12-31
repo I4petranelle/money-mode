@@ -35,9 +35,9 @@ function createAuthHandler({ auth, origin }) {
       try {
         const session = await auth.complete({ state: req.query.state, code: req.query.code, browserToken: readCookie(req.headers.cookie, OAUTH_COOKIE) });
         res.setHeader('Set-Cookie', [cookie(OAUTH_COOKIE, '', 0), cookie(SESSION_COOKIE, session.sessionToken, SESSION_LIFETIME_MS / 1000)]);
-        return res.redirect(303, `${origin}/?auth=connected`);
+        return res.redirect(303, `${origin}/app?auth=connected`);
       } catch {
-        return res.redirect(303, `${origin}/?auth=failed`);
+        return res.redirect(303, `${origin}/app?auth=failed`);
       }
     }
     if (action === 'session' && req.method === 'GET') {
