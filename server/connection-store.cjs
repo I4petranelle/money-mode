@@ -24,11 +24,11 @@ function createConnectionStore(pool) {
       const existing = await pool.query('SELECT google_subject FROM google_connections WHERE google_subject = $1', [subject]);
       if (!existing.rows.length) throw new Error('Google did not provide a refresh token');
     },
-    async createSession(sessionHash, subject, expiresAt, isAdmin = false) {
+    async createSession(sessionHash, subject, expiresAt, isAdmin = false, encryptedEmail = null) {
       const result = await pool.query(
         `WITH created_session AS (
-          INSERT INTO user_sessions (session_hash, google_subject, expires_at, is_admin)
-          VALUES ($1, $2, $3, $4)
+          INSERT INTO user_sessions (session_hash, google_subject, expires_at, is_admin, encrypted_verified_email)
+          VALUES ($1, $2, $3, $4, $5::jsonb)
           RETURNING google_subject
         )
         UPDATE google_connections
@@ -36,13 +36,17 @@ function createConnectionStore(pool) {
         FROM created_session
         WHERE google_connections.google_subject = created_session.google_subject
         RETURNING google_connections.google_subject`,
-        [sessionHash, subject, expiresAt, Boolean(isAdmin)]
+        [sessionHash, subject, expiresAt, Boolean(isAdmin), encryptedEmail ? JSON.stringify(encryptedEmail) : null]
       );
       if (result.rowCount !== 1) throw new Error('Login could not be recorded');
     },
     async getSession(sessionHash) {
-      const result = await pool.query('SELECT user_sessions.google_subject, user_sessions.is_admin, google_connections.privacy_version FROM user_sessions JOIN google_connections ON google_connections.google_subject = user_sessions.google_subject WHERE user_sessions.session_hash = $1 AND user_sessions.expires_at > NOW()', [sessionHash]);
+      const result = await pool.query('SELECT user_sessions.google_subject, user_sessions.is_admin, user_sessions.encrypted_verified_email, google_connections.privacy_version FROM user_sessions JOIN google_connections ON google_connections.google_subject = user_sessions.google_subject WHERE user_sessions.session_hash = $1 AND user_sessions.expires_at > NOW()', [sessionHash]);
       return result.rows[0] || null;
+    },
+    async isTripTraveler(email) {
+      const result = await pool.query('SELECT EXISTS (SELECT 1 FROM trip_budget_travelers WHERE LOWER(TRIM(email)) = $1) AS is_traveler', [email]);
+      return result.rows[0].is_traveler === true;
     },
     async acceptPrivacy(subject, version) {
       const result = await pool.query('UPDATE google_connections SET privacy_version = $2, privacy_accepted_at = NOW(), updated_at = NOW() WHERE google_subject = $1 RETURNING google_subject', [subject, version]);

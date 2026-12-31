@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS encrypted_verified_email JSONB;
 
 CREATE INDEX IF NOT EXISTS oauth_attempts_expiry ON oauth_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions (expires_at);

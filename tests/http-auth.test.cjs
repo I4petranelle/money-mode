@@ -47,10 +47,24 @@ test('cross-origin logout is rejected and duplicate cookies are ignored', async 
 
 test('session reports admin access only for an authenticated admin', async () => {
   for (const [session, expected] of [[{ is_admin: true }, true], [{ is_admin: false }, false], [null, false]]) {
-    const handler = createAuthHandler({ origin: 'https://app.example', auth: { getSession: async () => session } });
+    const handler = createAuthHandler({ origin: 'https://app.example', auth: { getSession: async () => session, isTripTraveler: async () => false } });
     const res = response();
     await handler({ method: 'GET', query: { action: 'session' }, headers: {} }, res);
     assert.equal(res.body.isAdmin, expected);
+  }
+});
+
+test('session reports trip membership without exposing the email', async () => {
+  for (const isTraveler of [true, false]) {
+    const session = { google_subject: 'subject', encrypted_verified_email: { ciphertext: 'private' } };
+    const handler = createAuthHandler({ origin: 'https://app.example', auth: {
+      getSession: async () => session,
+      isTripTraveler: async (actual, token) => { assert.equal(actual, session); assert.equal(token, 'session'); return isTraveler; }
+    } });
+    const res = response();
+    await handler({ method: 'GET', query: { action: 'session' }, headers: { cookie: '__Host-mm_session=session' } }, res);
+    assert.equal(res.body.isTripTraveler, isTraveler);
+    assert.doesNotMatch(JSON.stringify(res.body), /private|email|subject/i);
   }
 });
 

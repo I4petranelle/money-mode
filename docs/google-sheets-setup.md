@@ -46,15 +46,17 @@ financial records stay in Google Sheets. A separate shared trip budget is stored
 in Neon for the public trip page; it is group-planning data, not an account's
 personal budget.
 
-Preview builds do not run database migrations or trip-budget seeds, preserving
-the existing staging data. The staging schema must already be compatible with
+Preview builds do not run database migrations or trip-budget seeds unless the
+one-time preview schema flag is explicitly set. The staging schema must already be compatible with
 the app; any schema changes require a separate, reviewed database operation.
 Production builds apply the schema and seed using only `DATABASE_URL`; a failed
 migration stops the deployment.
 
 The connection record also stores the timestamp and running count of successful
 sign-ins. It does not store an email address or name, and it does not retain a
-per-login event history. Apply the schema before serving this change;
+per-login event history. A verified Google email is encrypted in the session for
+trip roster matching; existing sessions must sign in again to show the trip.
+Apply the schema before serving this change;
 existing connections start at zero and are counted on their next successful
 sign-in. The privacy notice version was updated, so existing users will be asked
 to acknowledge it again before viewing or changing financial records. Deleting
@@ -72,8 +74,9 @@ estimate without requiring an InBalance account. Admins signed in with an
 allowlisted Google account can change the traveler count, exchange rate,
 contingency, and budget items from that page. The initial estimate is seeded
 once from the supplied trip plan; future deployments do not restore items that
-an admin deletes. Signed-in account dashboards link to this page and show a
-countdown to the March 24, 2027 Miami flight.
+an admin deletes. Only signed-in users whose verified Google email is on the
+traveler list see its link and flight countdown on their dashboard. The trip page
+itself remains public and can be shared directly.
 
 To review aggregate sign-ins from a restricted database console:
 

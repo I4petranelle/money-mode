@@ -1,3 +1,3 @@
-const PRIVACY_VERSION = '2026-12-24-v2';
+const PRIVACY_VERSION = '2026-12-31-v3';
 
 module.exports = { PRIVACY_VERSION };

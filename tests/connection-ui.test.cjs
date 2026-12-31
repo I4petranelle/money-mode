@@ -618,6 +618,24 @@ test('completed profiles open their own dashboard without demo balances', async 
   assert.doesNotMatch(fixture.dashboard.innerHTML, /money owed/i);
 });
 
+test('home shows the trip only for a listed signed-in traveler', async () => {
+  let isTripTraveler = true;
+  const fixture = loadApp(async url => {
+    if (url === '/api/auth/session') return { ok: true, json: async () => ({ authenticated: true, isTripTraveler }) };
+    if (url === '/api/sheets') return { ok: true };
+    if (url === '/api/records') return { ok: true, json: async () => ({ records: fixture.context.accountRecords }) };
+    throw new Error('unexpected');
+  });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [];
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.dashboard.innerHTML, /Upcoming group trip/);
+  assert.match(fixture.dashboard.innerHTML, /href="\/trip-budget"/);
+  isTripTraveler = false;
+  await fixture.context.refreshGoogleConnection();
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Upcoming group trip|href="\/trip-budget"/);
+});
+
 test('production account hides the development banner but retains unconfirmed save warnings', () => {
   const fixture = loadApp(async () => { throw new Error('unexpected'); });
   prepareTransactionForm(fixture);

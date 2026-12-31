@@ -62,12 +62,20 @@ function createGoogleAuth({ client, clientId, store, cipher, adminEmails = new S
       const expiresAt = new Date(Date.now() + SESSION_LIFETIME_MS);
       const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
       const isAdmin = identity.email_verified === true && adminEmails.has(email);
-      await store.createSession(hashToken(sessionToken), identity.sub, expiresAt, isAdmin);
+      const sessionHash = hashToken(sessionToken);
+      const encryptedEmail = identity.email_verified === true && email && email.length <= 254
+        ? cipher.encrypt(email, `session-email:${identity.sub}:${sessionHash}`) : null;
+      await store.createSession(sessionHash, identity.sub, expiresAt, isAdmin, encryptedEmail);
       return { sessionToken, expiresAt };
     },
     async getSession(sessionToken) {
       if (!isRandomToken(sessionToken)) return null;
       return store.getSession(hashToken(sessionToken));
+    },
+    async isTripTraveler(session, sessionToken) {
+      if (!session.encrypted_verified_email || !isRandomToken(sessionToken)) return false;
+      const email = cipher.decrypt(session.encrypted_verified_email, `session-email:${session.google_subject}:${hashToken(sessionToken)}`);
+      return store.isTripTraveler(email);
     },
     async signOut(sessionToken) {
       if (isRandomToken(sessionToken)) await store.deleteSession(hashToken(sessionToken));
