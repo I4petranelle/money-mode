@@ -49,8 +49,10 @@ personal budget.
 Preview builds do not run database migrations or trip-budget seeds unless the
 one-time preview schema flag is explicitly set. The staging schema must already be compatible with
 the app; any schema changes require a separate, reviewed database operation.
-Production builds apply the schema and seed using only `DATABASE_URL`; a failed
-migration stops the deployment.
+Production builds apply the schema and initialize a missing trip budget using
+only `DATABASE_URL`; a failed migration or initialization stops the deployment.
+Existing trip settings and items are preserved, even if seed markers are missing;
+any changes to an existing trip require a separately reviewed operation.
 
 The connection record also stores the timestamp and running count of successful
 sign-ins. It does not store an email address or name, and it does not retain a

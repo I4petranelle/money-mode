@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const defaults = require('../server/trip-budget-defaults.cjs');
 const { summarizeTripBudget, validateTripBudget } = require('../server/trip-budget.cjs');
 const { createTripBudgetStore } = require('../server/trip-budget-store.cjs');
+const { seedTripBudget } = require('../scripts/seed-trip-budget.cjs');
 
 test('initial trip estimate matches the supplied total and contingency', () => {
   const summary = summarizeTripBudget(defaults.settings, defaults.items);
@@ -50,6 +51,49 @@ test('trip budget validation rejects duplicate IDs, invalid basis, and excess am
   assert.equal(validateTripBudget({ ...base, items: [{ ...item, basis: 'unknown' }] }), null);
   assert.equal(validateTripBudget({ ...base, items: [{ ...item, amountCents: Number.MAX_SAFE_INTEGER }] }), null);
   assert.equal(validateTripBudget({ ...base, travelerCount: 0 }), null);
+});
+
+test('trip initialization preserves an existing budget even when seed markers are absent', async () => {
+  const queries = [];
+  const client = { async query(sql) {
+    queries.push(sql);
+    if (sql.includes('INSERT INTO trip_budget_settings')) return { rows: [] };
+    return { rows: [] };
+  } };
+  assert.equal(await seedTripBudget(client), false);
+  assert.equal(queries.length, 3);
+  assert.equal(queries[0], 'BEGIN');
+  assert.match(queries[1], /ON CONFLICT \(trip_id\) DO NOTHING RETURNING trip_id/);
+  assert.equal(queries[2], 'COMMIT');
+});
+
+test('trip initialization inserts a complete new budget with correct scopes', async () => {
+  const queries = [];
+  const client = { async query(sql, values) {
+    queries.push({ sql, values });
+    if (sql.includes('INSERT INTO trip_budget_settings')) return { rows: [{ trip_id: defaults.tripId }] };
+    return { rows: [] };
+  } };
+  assert.equal(await seedTripBudget(client), true);
+  const items = queries.filter(query => query.sql.includes('INSERT INTO trip_budget_items'));
+  assert.equal(items.length, defaults.items.length);
+  assert.equal(items.find(query => query.values[0] === 'mall-shopping').values[7], 'individual');
+  assert.equal(items.find(query => query.values[0] === 'hotel-miami').values[7], 'shared');
+  assert.match(queries[queries.length - 2].sql, /INSERT INTO trip_budget_seed_state/);
+  assert.equal(queries[queries.length - 1].sql, 'COMMIT');
+});
+
+test('failed trip initialization rolls back instead of leaving a partial budget', async () => {
+  const queries = [];
+  const client = { async query(sql) {
+    queries.push(sql);
+    if (sql.includes('INSERT INTO trip_budget_settings')) return { rows: [{ trip_id: defaults.tripId }] };
+    if (sql.includes('INSERT INTO trip_budget_items')) throw new Error('conflicting item');
+    return { rows: [] };
+  } };
+  await assert.rejects(seedTripBudget(client), /conflicting item/);
+  assert.equal(queries[queries.length - 1], 'ROLLBACK');
+  assert.ok(!queries.includes('COMMIT'));
 });
 
 test('trip dates are read as calendar strings directly from PostgreSQL', async () => {
