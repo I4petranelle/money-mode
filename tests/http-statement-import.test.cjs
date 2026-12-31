@@ -93,11 +93,14 @@ test('review and approval are authenticated, no-store, same-origin POSTs', async
   assert.equal(deps.calls.find(call => call[0] === 'review')[1].profileCurrency, 'TTD');
   assert.equal(deps.calls.find(call => call[0] === 'review')[1].statementDate, '2025-02-05');
   const approveResponse = response();
-  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], statementDate: '2025-02-05', confirmation: true }), approveResponse);
+  const expectedDuplicates = [{ id: 'id', status: 'new', reason: 'No match.' }];
+  await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], statementDate: '2025-02-05', confirmation: true, acceptUnreviewed: true, expectedDuplicates }), approveResponse);
   assert.equal(approveResponse.statusCode, 200);
   assert.equal(approveResponse.body.result.savedIds[0], 'id');
   assert.equal(deps.calls.find(call => call[0] === 'approve')[1].profileCurrency, 'TTD');
   assert.equal(deps.calls.find(call => call[0] === 'approve')[1].statementDate, '2025-02-05');
+  assert.equal(deps.calls.find(call => call[0] === 'approve')[1].acceptUnreviewed, true);
+  assert.deepEqual(deps.calls.find(call => call[0] === 'approve')[1].expectedDuplicates, expectedDuplicates);
   const anonymous = response();
   await approve(request({ token: { ciphertext: 'encrypted' }, edits: [], confirmation: true }, { cookie: '' }), anonymous);
   assert.equal(anonymous.statusCode, 401);

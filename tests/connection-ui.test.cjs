@@ -82,6 +82,7 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   fixture.context.setStatementImportProgress = () => {};
   fixture.context.renderStatementImportUpload();
   assert.match(fixture.dashboard.innerHTML, /Detect automatically/);
+  assert.match(fixture.dashboard.innerHTML, /src="\/republic-bank-logo\.jpg"/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /Scanned PDFs and OCR are not supported/);
   listeners.change();
@@ -89,6 +90,12 @@ test('statement upload sends an explicitly selected bank and permits reselecting
   assert.equal(request.url, '/api/statement-import/upload');
   assert.equal(request.headers['X-Statement-Bank'], 'republic-bank-tt');
   assert.equal(request.body, file);
+  let choiceShown = false;
+  fixture.context.renderStatementImportChoice = () => { choiceShown = true; };
+  request.status = 201;
+  request.responseText = JSON.stringify({ token: { ciphertext: 'encrypted' }, review: { transactions: [] } });
+  request.onload();
+  assert.equal(choiceShown, true);
 });
 
 test('statement review sends a user-entered statement date when rechecking', async () => {
@@ -114,15 +121,15 @@ test('mobile statement pages retain edits and selections across 100 transactions
     const fields = {
       selected: { checked: false }, date: { value: '2025-02-05' }, description: { value: 'Item ' + index },
       type: { value: 'income' }, category: { value: 'Other income' }, amount: { value: '10.00' },
-      reviewed: { checked: false }, duplicateOverride: { checked: false }
+      duplicateOverride: { checked: false }
     };
-    const summary = { description: {}, amount: {}, meta: {}, status: {} }, reviewLabel = {};
+    const summary = { description: {}, amount: {}, meta: {}, status: {} };
     return {
-      fields, summary, reviewLabel, classList: makeClassList(), dataset: { importId: String(index), originalCurrency: 'TTD', duplicateStatus: 'new' },
+      fields, summary, classList: makeClassList(), dataset: { importId: String(index), originalCurrency: 'TTD', duplicateStatus: 'new', reviewRequired: 'true' },
       querySelector(selector) {
         const field = /^\[data-field="(.+)"\]$/.exec(selector);
         const mobile = /^\[data-mobile="(.+)"\]$/.exec(selector);
-        return field ? fields[field[1]] : mobile ? summary[mobile[1]] : selector === '[data-review-label]' ? reviewLabel : null;
+        return field ? fields[field[1]] : mobile ? summary[mobile[1]] : null;
       },
       scrollIntoView() { this.scrolled = true; }
     };
@@ -142,14 +149,9 @@ test('mobile statement pages retain edits and selections across 100 transactions
   rows[0].fields.selected.checked = true;
   rows[0].fields.description.value = 'Edited item';
   fixture.context.updateStatementMobileSummary(rows[0]);
-  assert.equal(rows[0].reviewLabel.textContent, 'Mark reviewed');
-  assert.equal(rows[0].summary.status.textContent, 'Needs review');
-  rows[0].fields.reviewed.checked = true;
-  fixture.context.updateStatementMobileSummary(rows[0]);
   assert.equal(rows[0].summary.description.textContent, 'Edited item');
   assert.equal(rows[0].summary.meta.textContent, '05/02/2025 · Income · Other income');
-  assert.equal(rows[0].summary.status.textContent, 'Reviewed');
-  assert.equal(rows[0].reviewLabel.textContent, 'Reviewed');
+  assert.equal(rows[0].summary.status.textContent, 'Check details');
   const toggle = {
     expanded: 'false',
     getAttribute() { return this.expanded; },
@@ -174,7 +176,7 @@ test('mobile statement pages retain edits and selections across 100 transactions
   assert.equal(edits.length, 100);
   assert.equal(edits[0].selected, true);
   assert.equal(edits[0].description, 'Edited item');
-  assert.equal(edits[0].reviewed, true);
+  assert.equal(edits[0].reviewed, false);
   assert.equal(edits[20].selected, true);
   fixture.context.changeStatementReviewPage(-1);
   assert.equal(rows[0].fields.description.value, 'Edited item');
@@ -186,10 +188,10 @@ test('select all spans pages without approving reviews or duplicate overrides', 
   const rows = Array.from({ length: 25 }, (_, index) => {
     const fields = {
       selected: { checked: false }, type: { value: 'income' }, amount: { value: '10.00' },
-      reviewed: { checked: false }, duplicateOverride: { checked: false }
+      duplicateOverride: { checked: false }
     };
     return {
-      fields, dataset: { importId: String(index), duplicateStatus: index === 24 ? 'exact-duplicate' : 'new' },
+      fields, dataset: { importId: String(index), duplicateStatus: index === 24 ? 'exact-duplicate' : 'new', reviewRequired: 'true' },
       querySelector(selector) {
         const field = /^\[data-field="(.+)"\]$/.exec(selector);
         return field ? fields[field[1]] : null;
@@ -206,13 +208,9 @@ test('select all spans pages without approving reviews or duplicate overrides', 
   fixture.context.accountRecords = { Profile: [{ currency: 'TTD' }] };
   fixture.context.statementImportState = { review: { transactions: rows.map(row => ({ id: row.dataset.importId, exchangeRate: null })) } };
   fixture.context.updateStatementSelectionSummary();
-  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>25<\/dd>/);
-  rows[0].fields.reviewed.checked = true;
-  fixture.context.updateStatementSelectionSummary();
-  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>24<\/dd>/);
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Flagged<\/dt><dd>25<\/dd>/);
   fixture.context.selectAllStatementRows(true);
   assert.ok(rows.every(row => row.fields.selected.checked));
-  assert.equal(rows[24].fields.reviewed.checked, false);
   assert.equal(rows[24].fields.duplicateOverride.checked, false);
   assert.equal(fixture.elements.statementSelectAll.checked, true);
   assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dd>25<\/dd>/);
@@ -223,7 +221,7 @@ test('select all spans pages without approving reviews or duplicate overrides', 
   fixture.context.selectAllStatementRows(false);
   assert.ok(rows.every(row => !row.fields.selected.checked));
   assert.equal(fixture.elements.statementSelectAll.indeterminate, false);
-  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Awaiting review<\/dt><dd>24<\/dd>/);
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dt>Flagged<\/dt><dd>25<\/dd>/);
 });
 
 test('statement review presents a compact heading and select-all control', () => {
@@ -246,10 +244,122 @@ test('statement review presents a compact heading and select-all control', () =>
   assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /onchange="selectAllStatementRows\(this.checked\)"> Select all \(1\)/);
   assert.match(fixture.dashboard.innerHTML, /class="btn small" type="button" id="statementImportApprove"/);
-  assert.match(fixture.dashboard.innerHTML, /<summary>Why\?<\/summary><small class="muted">Check &amp; verify<\/small>/);
-  assert.match(fixture.dashboard.innerHTML, /data-review-label>Mark reviewed<\/span>/);
+  assert.match(fixture.dashboard.innerHTML, /<summary>Check details<\/summary><small class="muted">Check &amp; verify<\/small>/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /data-field="reviewed"/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /No matching transaction was found/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /Transactions to review/);
+});
+
+function prepareStatementApproval(confirm) {
+  const calls = [], prompts = [];
+  let savedIds = [];
+  const fixture = loadApp(async url => {
+    assert.equal(url, '/api/records');
+    return { ok: true, json: async () => ({ records: { Transactions: savedIds.map(id => ({ id })) } }) };
+  });
+  const row = (id, status, requiresReview) => ({
+    id, selected: false, date: '2025-02-05', description: 'Synthetic ' + id, type: 'income',
+    category: 'Other income', amountMinor: 1000, profileAmountMinor: 1000, requiresReview,
+    duplicate: { status, reason: status + ' reason' }
+  });
+  const review = {
+    statement: { statementDate: '2025-02-05', bankIdentification: 'user-selected' },
+    validation: { valid: true, errors: [] },
+    transactions: [row('one', 'new', true), row('two', 'possible-duplicate', false), row('three', 'exact-duplicate', false)]
+  };
+  fixture.context.statementImportState = { token: { ciphertext: 'encrypted' }, review };
+  fixture.context.accountRecords = { Profile: [{ id: 'profile-one', currency: 'TTD' }] };
+  fixture.context.setAccountNavigation = () => {};
+  fixture.context.setStatementImportReviewMessage = () => {};
+  fixture.context.refreshAccountView = () => {};
+  fixture.context.toast = () => {};
+  fixture.context.renderStatementImportReview = () => { fixture.renderedReview = true; };
+  fixture.context.window.confirm = message => { prompts.push(message); return confirm; };
+  fixture.elements.statementImportApprove = { disabled: false };
+  fixture.elements.statementImportDate = { value: '2025-02-05' };
+  fixture.context.document.createElement = () => ({ setAttribute() {} });
+  fixture.dashboard.insertBefore = () => {};
+  fixture.context.postStatementImport = async (url, body) => {
+    calls.push({ url, body });
+    if (url.endsWith('/review')) {
+      const updated = JSON.parse(JSON.stringify(review));
+      updated.transactions.forEach((transaction, index) => Object.assign(transaction, body.edits[index]));
+      if (fixture.changeReview) fixture.changeReview(updated);
+      const selected = updated.transactions.filter(transaction => transaction.selected);
+      updated.totals = {
+        selectedCount: selected.length, excludedCount: updated.transactions.length - selected.length,
+        flaggedCount: selected.filter(transaction => transaction.requiresReview || transaction.duplicate.status !== 'new').length,
+        incomeMinor: selected.length * 1000, expenseMinor: 0
+      };
+      return { review: updated };
+    }
+    savedIds = body.edits.filter(edit => edit.selected).map(edit => edit.id);
+    return { result: { savedIds, saved: savedIds.length, skipped: 0, excluded: body.edits.length - savedIds.length, warnings: 0 } };
+  };
+  return { fixture, review, calls, prompts };
+}
+
+test('statement choice offers individual review or confirmation without reviewing', () => {
+  const { fixture } = prepareStatementApproval(true);
+  fixture.context.renderStatementImportChoice();
+  assert.match(fixture.dashboard.innerHTML, /Would you like to review each transaction/);
+  assert.match(fixture.dashboard.innerHTML, /1 eligible transaction\(s\) · 2 excluded/);
+  assert.match(fixture.dashboard.innerHTML, /Review transactions/);
+  assert.match(fixture.dashboard.innerHTML, /Import without review/);
+  assert.match(fixture.dashboard.innerHTML, /bank was selected manually/i);
+});
+
+test('import without review confirms first and excludes duplicate warnings', async () => {
+  const { fixture, calls, prompts } = prepareStatementApproval(true);
+  await fixture.context.approveStatementImport(true);
+  assert.equal(calls.length, 2);
+  assert.match(prompts[0], /without reviewing each one/);
+  const approval = calls[1].body;
+  assert.equal(approval.acceptUnreviewed, true);
+  assert.deepEqual(Array.from(approval.edits, edit => [edit.selected, edit.reviewed, edit.duplicateOverride]), [
+    [true, false, false], [false, false, false], [false, false, false]
+  ]);
+  assert.equal(approval.expectedDuplicates[0].status, 'new');
+});
+
+test('canceling import confirmation never approves or records review', async () => {
+  const { fixture, calls } = prepareStatementApproval(false);
+  await fixture.context.approveStatementImport(true);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].body.edits.every(edit => !edit.reviewed));
+  assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
+});
+
+test('individual review needs one confirmation for selected rows, not another click for selection changes', async () => {
+  const { fixture, review, calls, prompts } = prepareStatementApproval(true);
+  fixture.context.collectStatementEdits = () => review.transactions.map((row, index) => ({
+    id: row.id, selected: index < 2, date: row.date, description: row.description,
+    type: row.type, category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
+  }));
+  await fixture.context.approveStatementImport();
+  assert.equal(calls.length, 2);
+  assert.match(prompts[0], /reviewed each selected transaction/);
+  assert.deepEqual(Array.from(calls[1].body.edits, edit => edit.reviewed), [true, true, false]);
+  assert.equal(calls[1].body.acceptUnreviewed, false);
+});
+
+test('changed duplicate warnings or unconfirmed exact duplicates stop approval', async () => {
+  const changed = prepareStatementApproval(true);
+  changed.fixture.changeReview = review => { review.transactions[0].duplicate = { status: 'possible-duplicate', reason: 'new warning' }; };
+  await changed.fixture.context.approveStatementImport(true);
+  assert.equal(changed.calls.length, 1);
+  assert.equal(changed.prompts.length, 0);
+  assert.equal(changed.fixture.renderedReview, true);
+
+  const exact = prepareStatementApproval(true);
+  exact.fixture.context.collectStatementEdits = () => exact.review.transactions.map((row, index) => ({
+    id: row.id, selected: index === 2, date: row.date, description: row.description,
+    type: row.type, category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
+  }));
+  await exact.fixture.context.approveStatementImport();
+  assert.equal(exact.calls.length, 1);
+  assert.equal(exact.prompts.length, 0);
+  assert.equal(exact.fixture.renderedReview, true);
 });
 
 test('signed-out users can start Google sign-in', async () => {

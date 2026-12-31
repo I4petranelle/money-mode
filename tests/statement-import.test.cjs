@@ -520,6 +520,36 @@ test('only explicitly approved review rows use the existing writer and retries k
   assert.ok(writes.every(call => call.subject === 'user-one' && call.input.amountMinor > 0));
 });
 
+test('importing without individual review needs explicit acceptance and never bypasses duplicate safeguards', async () => {
+  const writes = [];
+  const service = createStatementImportService({
+    cipher: cipherForTests(),
+    writeTransaction: async (subject, input) => writes.push({ subject, input })
+  });
+  const { token, review } = await service.createReview({
+    pdfBuffer: makePdf([sampleText.split('\n')]), subject: 'user-one', profileCurrency: 'TTD', existingTransactions: []
+  });
+  const edits = review.transactions.map((row, index) => ({
+    id: row.id, selected: index === 0, date: row.date, description: row.description, type: row.type,
+    category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false
+  }));
+  const expectedDuplicates = [{ id: review.transactions[0].id, ...review.transactions[0].duplicate }];
+  const input = { token, subject: 'user-one', edits, confirmation: true, expectedDuplicates, existingTransactions: [], profileCurrency: 'TTD' };
+  await assert.rejects(service.approve({ ...input, confirmation: false, acceptUnreviewed: true }), /explicit confirmation/i);
+  await assert.rejects(service.approve(input), /review all selected/i);
+  const duplicate = { id: 'existing-id', date: edits[0].date, description: edits[0].description, type: edits[0].type, amountMinor: edits[0].amountMinor, currency: 'TTD' };
+  await assert.rejects(service.approve({ ...input, acceptUnreviewed: true, existingTransactions: [duplicate] }), /duplicate status changed/i);
+  const duplicateReview = service.review({ ...input, existingTransactions: [duplicate] });
+  await assert.rejects(service.approve({
+    ...input, acceptUnreviewed: true, existingTransactions: [duplicate],
+    expectedDuplicates: [{ id: edits[0].id, ...duplicateReview.transactions[0].duplicate }]
+  }), /review duplicate warnings/i);
+  assert.equal(writes.length, 0);
+  await service.approve({ ...input, acceptUnreviewed: true });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].input.requestId, edits[0].id);
+});
+
 test('import token encryption is user-bound and separate from refresh-token encryption', () => {
   const cipher = cipherForTests();
   const token = cipher.encryptImport('short-lived review', 'user-one');

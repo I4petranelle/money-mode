@@ -129,7 +129,7 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'JSON is required.' });
     try {
       const body = await readJsonBody(req);
-      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate', 'confirmation'].includes(key))) throw new ImportReviewError('Review details are invalid.');
+      if (!body || Object.keys(body).some(key => !['token', 'edits', 'statementDate', 'confirmation', 'acceptUnreviewed', 'expectedDuplicates'].includes(key))) throw new ImportReviewError('Review details are invalid.');
       const { session, records, response } = await authenticatedRecords({ req, auth, readRecords });
       if (response) return res.status(response.status).json({ error: response.error });
       const result = await statementImport.approve({
@@ -138,6 +138,8 @@ function createStatementApproveHandler({ auth, origin, readRecords, statementImp
         edits: body.edits,
         statementDate: body.statementDate,
         confirmation: body.confirmation,
+        acceptUnreviewed: body.acceptUnreviewed,
+        expectedDuplicates: body.expectedDuplicates,
         existingTransactions: records.Transactions,
         profileCurrency: records.Profile[0].currency
       });

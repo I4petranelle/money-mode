@@ -220,16 +220,26 @@ function createStatementImportService({ cipher, writeTransaction, fetchRates, no
     return reviewPayload(payload, edits, existingTransactions, statementDate);
   }
 
-  async function approve({ token, subject, edits, statementDate, confirmation, existingTransactions, profileCurrency }) {
+  async function approve({ token, subject, edits, statementDate, confirmation, acceptUnreviewed, expectedDuplicates, existingTransactions, profileCurrency }) {
     if (confirmation !== true) throw new ImportReviewError('Explicit confirmation is required.');
+    if (acceptUnreviewed !== undefined && typeof acceptUnreviewed !== 'boolean') throw new ImportReviewError('Review details are invalid.');
     const payload = getToken(cipher, token, subject, now());
     validateProfileCurrency(payload, profileCurrency);
     const review = reviewPayload(payload, edits, existingTransactions, statementDate);
     if (!review.transactions.length || review.totals.selectedCount < 1) throw new ImportReviewError('Select at least one transaction to import.');
     if (!review.validation.valid) throw new ImportReviewError('Statement validation must be resolved before approval.');
     const selected = review.transactions.filter(row => row.selected);
+    if (expectedDuplicates !== undefined) {
+      if (!Array.isArray(expectedDuplicates) || expectedDuplicates.length !== selected.length ||
+          selected.some((row, index) => !expectedDuplicates[index] || expectedDuplicates[index].id !== row.id ||
+            expectedDuplicates[index].status !== row.duplicate.status || expectedDuplicates[index].reason !== row.duplicate.reason)) {
+        throw new ImportReviewError('Duplicate status changed. Select Recheck before importing.');
+      }
+    }
     for (const row of selected) {
-      if (row.requiresReview && !row.reviewed) throw new ImportReviewError('Review all selected transactions marked for attention.');
+      if (acceptUnreviewed && row.duplicate.status !== 'new') throw new ImportReviewError('Review duplicate warnings before importing.');
+      if (acceptUnreviewed && (!row.date || !row.description.trim() || !row.type || !row.category)) throw new ImportReviewError('A selected transaction needs more information.');
+      if (row.requiresReview && !row.reviewed && !acceptUnreviewed) throw new ImportReviewError('Review all selected transactions marked for attention.');
       if (row.duplicate.status === 'requires-review') throw new ImportReviewError('A selected transaction needs more information.');
       if (row.duplicate.status === 'exact-duplicate' && (!row.reviewed || !row.duplicateOverride)) throw new ImportReviewError('Confirm any exact duplicates before importing.');
       if (row.duplicate.status === 'possible-duplicate' && !row.reviewed) throw new ImportReviewError('Review possible duplicates before importing.');
