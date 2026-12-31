@@ -154,7 +154,7 @@ test('mobile statement pages retain edits and selections across 100 transactions
   };
   fixture.context.toggleStatementMobileRow(toggle);
   assert.equal(toggle.expanded, 'true');
-  assert.equal(toggle.label.textContent, 'Hide details');
+  assert.equal(toggle.label.textContent, 'Hide');
   assert.equal(rows[0].classList.contains('statement-expanded'), true);
   fixture.context.toggleStatementMobileRow(toggle);
   assert.equal(toggle.expanded, 'false');
@@ -173,6 +173,66 @@ test('mobile statement pages retain edits and selections across 100 transactions
   fixture.context.changeStatementReviewPage(-1);
   assert.equal(rows[0].fields.description.value, 'Edited item');
   assert.equal(navs[1].elements['[data-page-previous]'].disabled, true);
+});
+
+test('select all spans pages without approving reviews or duplicate overrides', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  const rows = Array.from({ length: 25 }, (_, index) => {
+    const fields = {
+      selected: { checked: false }, type: { value: 'income' }, amount: { value: '10.00' },
+      reviewed: { checked: false }, duplicateOverride: { checked: false }
+    };
+    return {
+      fields, dataset: { importId: String(index), duplicateStatus: index === 24 ? 'exact-duplicate' : 'new' },
+      querySelector(selector) {
+        const field = /^\[data-field="(.+)"\]$/.exec(selector);
+        return field ? fields[field[1]] : null;
+      }
+    };
+  });
+  fixture.context.document.querySelectorAll = selector => {
+    if (selector === '#statementImportRows tr') return rows;
+    if (selector === '#statementImportRows [data-field="selected"]') return rows.map(row => row.fields.selected);
+    return [];
+  };
+  fixture.elements.statementImportSelectionSummary = { innerHTML: '' };
+  fixture.elements.statementSelectAll = {};
+  fixture.context.accountRecords = { Profile: [{ currency: 'TTD' }] };
+  fixture.context.statementImportState = { review: { transactions: rows.map(row => ({ id: row.dataset.importId, exchangeRate: null })) } };
+  fixture.context.selectAllStatementRows(true);
+  assert.ok(rows.every(row => row.fields.selected.checked));
+  assert.equal(rows[24].fields.reviewed.checked, false);
+  assert.equal(rows[24].fields.duplicateOverride.checked, false);
+  assert.equal(fixture.elements.statementSelectAll.checked, true);
+  assert.match(fixture.elements.statementImportSelectionSummary.innerHTML, /<dd>25<\/dd>/);
+  rows[24].fields.selected.checked = false;
+  fixture.context.updateStatementSelectionSummary();
+  assert.equal(fixture.elements.statementSelectAll.checked, false);
+  assert.equal(fixture.elements.statementSelectAll.indeterminate, true);
+  fixture.context.selectAllStatementRows(false);
+  assert.ok(rows.every(row => !row.fields.selected.checked));
+  assert.equal(fixture.elements.statementSelectAll.indeterminate, false);
+});
+
+test('statement review presents a compact heading and select-all control', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  fixture.context.document.querySelectorAll = () => [];
+  fixture.context.setAccountNavigation = () => {};
+  fixture.context.changeStatementReviewPage = () => {};
+  fixture.context.updateStatementSelectionSummary = () => {};
+  fixture.context.statementImportState = { review: {
+    statement: { statementPeriod: {}, currency: 'TTD' }, validation: { errors: [], valid: true },
+    transactions: [{
+      id: 'one', date: '2025-02-05', description: 'Item', type: 'income', category: 'Other income',
+      amountMinor: 1000, profileAmountMinor: 1000, originalCurrency: 'TTD', profileCurrency: 'TTD',
+      duplicate: { status: 'new' }
+    }]
+  } };
+  fixture.context.renderStatementImportReview();
+  assert.match(fixture.dashboard.innerHTML, /<h3>Transactions<\/h3>/);
+  assert.match(fixture.dashboard.innerHTML, /onchange="selectAllStatementRows\(this.checked\)"> Select all \(1\)/);
+  assert.match(fixture.dashboard.innerHTML, /class="btn small" type="button" id="statementImportApprove"/);
+  assert.doesNotMatch(fixture.dashboard.innerHTML, /Transactions to review/);
 });
 
 test('signed-out users can start Google sign-in', async () => {
