@@ -828,6 +828,22 @@ test('account navigation links to the terms of use', () => {
   assert.match(fixture.accountNav.innerHTML, /href="\/terms">Terms of Use<\/a>/);
 });
 
+test('account menu links to the website home and blocks navigation while saving', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  fixture.context.setAccountNavigation('home');
+  const link = fixture.accountNav.innerHTML.match(/<a class="account-home" href="\/" onclick="([^"]+)">[\s\S]*?<span>Home<\/span><\/a>/);
+  assert.ok(link);
+  fixture.context.toast = () => {};
+  for (const [saving, importing, expected] of [[false, false, false], [true, false, true], [false, true, true]]) {
+    let prevented = false;
+    fixture.context.accountTxSaving = saving;
+    fixture.context.statementImportBusy = importing;
+    fixture.context.event = { preventDefault() { prevented = true; } };
+    vm.runInContext(link[1], fixture.context);
+    assert.equal(prevented, expected);
+  }
+});
+
 test('invalid account totals show an error instead of an incomplete page', () => {
   const fixture = loadApp(async () => { throw new Error('unexpected'); });
   prepareTransactionForm(fixture);

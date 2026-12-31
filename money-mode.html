@@ -75,8 +75,8 @@ button:active,.btn:active,[role="button"]:active{transform:scale(.98)}
 .account-nav{display:flex;flex-direction:column;gap:4px;position:fixed;top:64px;bottom:0;left:0;width:224px;z-index:25;background:var(--surface);border-right:1px solid var(--line);padding:22px 14px;overflow-y:auto}
 .account-drawer-head{display:none}
 .account-nav-backdrop{display:none}
-.account-nav > button,.account-nav > .account-admin{flex:0 0 auto;width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:var(--muted);padding:11px 13px;text-align:left;font-size:14px;font-weight:600;border-radius:10px;min-height:44px;white-space:normal;text-decoration:none}
-.account-nav > button svg{width:19px;height:19px;flex:0 0 19px;display:block}
+.account-nav > button,.account-nav > .account-admin,.account-nav > .account-home{flex:0 0 auto;width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:var(--muted);padding:11px 13px;text-align:left;font-size:14px;font-weight:600;border-radius:10px;min-height:44px;white-space:normal;text-decoration:none}
+.account-nav > button svg,.account-nav > .account-home svg{width:19px;height:19px;flex:0 0 19px;display:block}
 .account-nav > button.active{background:var(--blue-soft);color:var(--blue)}
 .account-nav .nav-short{display:none}
 .account-nav .account-policy{display:flex;align-items:center;margin-top:auto;padding:12px;color:var(--muted);font-size:13px;font-weight:700;text-decoration:none;border-top:1px solid var(--line)}
@@ -587,7 +587,7 @@ html[data-deployment="production"] .testing-notice{display:none}
 <div class="app hide" id="demoApp">
   <header class="topbar">
     <div class="brand">In<b>Balance</b></div>
-    <div class="top-actions"><a class="btn ghost small" href="?demo=0">Exit demo</a><div class="avatar" id="avatar">M</div></div>
+    <div class="top-actions"><a class="btn ghost small" href="/">Home</a><a class="btn ghost small" href="?demo=0">Exit demo</a><div class="avatar" id="avatar">M</div></div>
   </header>
   <div class="demo-notice" role="status">Demo: fictional data. Financial entries are not saved.</div>
   <div class="layout">
@@ -980,7 +980,7 @@ function mobileNavItems(){
 function setAccountNavigation(active){
   var nav=document.getElementById("accountNav"),mobile=document.getElementById("accountMobileNav"),toggle=document.getElementById("accountMenuToggle");
   if(nav){
-    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+(accountIsAdmin?'<a class="account-admin" href="/admin" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">Admin</a>':'')+'<a class="account-policy" href="?privacy=1">Privacy notice</a><a class="account-policy" href="/terms">Terms of Use</a>';
+    nav.innerHTML='<div class="account-drawer-head"><strong>Menu</strong><button type="button" class="account-menu-close" onclick="closeAccountMenu()" aria-label="Close menu">×</button></div><a class="account-home" href="/" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">'+ICONS.home+'<span>Home</span></a>'+NAV.map(function(item){return '<button type="button" aria-label="'+esc(item.label)+'" data-nav-page="'+esc(item.page)+'" data-mobile="'+(MOBILE_PAGES.indexOf(item.page)>=0)+'" class="'+(item.page===active?'active':'')+'" '+(item.page===active?'aria-current="page"':'')+' onclick="goAccount(\''+item.page+'\')">'+ICONS[item.icon||item.page]+'<span class="nav-full">'+esc(item.label)+'</span><span class="nav-short" aria-hidden="true">'+esc(item.short)+'</span></button>'}).join("")+(accountIsAdmin?'<a class="account-admin" href="/admin" onclick="if(statementImportBusy||accountTxSaving){event.preventDefault();toast(\'Please wait for the save to finish.\')}">Admin</a>':'')+'<a class="account-policy" href="?privacy=1">Privacy notice</a><a class="account-policy" href="/terms">Terms of Use</a>';
     nav.classList.remove("hide");
   }
   if(mobile){
