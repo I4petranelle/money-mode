@@ -92,7 +92,8 @@ function createStatementUploadHandler({ auth, origin, readRecords, statementImpo
         pdfBuffer,
         subject: session.google_subject,
         profileCurrency: records.Profile[0].currency,
-        existingTransactions: records.Transactions
+        existingTransactions: records.Transactions,
+        bankProfile: req.headers['x-statement-bank']
       });
       return res.status(201).json({ token: result.token, review: result.review });
     } catch (error) {

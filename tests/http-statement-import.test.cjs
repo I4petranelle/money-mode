@@ -62,6 +62,10 @@ test('statement upload requires same-origin authenticated PDF with filename and 
   assert.equal(accepted.statusCode, 201);
   assert.equal(accepted.headers['Cache-Control'], 'no-store');
   assert.equal(deps.calls.find(call => call[0] === 'createReview')[1].subject, 'user-one');
+  const selectedBank = response();
+  await handler(request(pdf, { ...headers, 'x-statement-bank': 'republic-bank-tt' }), selectedBank);
+  assert.equal(selectedBank.statusCode, 201);
+  assert.equal(deps.calls.filter(call => call[0] === 'createReview')[1][1].bankProfile, 'republic-bank-tt');
 });
 
 test('statement upload enforces the request-size limit before processing', async () => {

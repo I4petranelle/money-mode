@@ -26,6 +26,8 @@ There is no application-specific rate limiter in the existing API infrastructure
 
 The profile recognizes Republic Bank branding and extracts the statement date and period, currency, statement number when present, opening and closing balances, credit/debit totals, transaction dates, descriptions, amounts, running balances, and numeric cheque/reference fields where discernible. It handles DD/MM/YYYY and DD/MM dates, year-crossing periods, unsigned transactions classified by balance movement, separate debit/credit columns, common thousands/decimal separators, and descriptions wrapped across lines.
 
+When the bank name is an image rather than selectable text, the user can explicitly select Republic Bank before upload. This does not perform OCR or certify the layout: all extracted transactions are unselected and require individual review, and reconciliation still blocks approval when statement values do not match.
+
 Balances and amounts are represented as integer minor units. The validator requires the statement summary fields, checks `opening + credits - debits = closing`, transaction totals, transaction dates/currency, and every running balance. It does not repair inconsistent values. Unclear direction, missing information, or failed reconciliation is surfaced for review and blocks approval until resolved.
 
 Categories are suggestions from categories already present in the application. Unknown or ambiguous descriptions default to the existing `Other` or `Other income` category and require review; transfers/deposits are not automatically treated as salary. Categories and transaction values remain editable.

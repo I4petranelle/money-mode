@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { extractPdfText, PdfInputError } = require('./engine/pdf-extractor.cjs');
-const { detectBank } = require('./engine/bank-detector.cjs');
+const { detectBank, getBankProfile } = require('./engine/bank-detector.cjs');
 const { normalizeTransaction } = require('./engine/transaction-normalizer.cjs');
 const { findDuplicates } = require('./engine/duplicate-detector.cjs');
 const { validateStatement } = require('./engine/statement-validator.cjs');
@@ -149,26 +149,36 @@ function reviewPayload(payload, edits, existingTransactions) {
 }
 
 function createStatementImportService({ cipher, writeTransaction, fetchRates, now = Date.now }) {
-  async function createReview({ pdfBuffer, subject, profileCurrency, existingTransactions }) {
+  async function createReview({ pdfBuffer, subject, profileCurrency, existingTransactions, bankProfile }) {
+    const selectedProfile = bankProfile == null ? null : getBankProfile(bankProfile);
+    if (bankProfile != null && !selectedProfile) throw new ImportInputError('Select a supported bank.');
     let extracted;
     try { extracted = await extractPdfText(pdfBuffer); }
     catch (error) {
       if (error instanceof PdfInputError) throw new ImportInputError(error.message);
       throw error;
     }
-    const profile = detectBank(extracted.text);
-    if (!profile) throw new ImportInputError('This bank statement is not supported yet.');
+    const detectedProfile = detectBank(extracted.text);
+    if (detectedProfile && selectedProfile && detectedProfile.id !== selectedProfile.id) throw new ImportInputError('The selected bank does not match the statement.');
+    const profile = selectedProfile || detectedProfile;
+    if (!profile) throw new ImportInputError('The bank could not be detected. Select a supported bank and try again.');
+    const bankManuallySelected = Boolean(selectedProfile && !detectedProfile);
     let statement;
-    try { statement = profile.parseStatementText(extracted.text); }
+    try { statement = profile.parseStatementText(extracted.text, { bankSelected: bankManuallySelected }); }
     catch (error) {
       if (error instanceof ProfileParseError) throw new ImportInputError(error.message);
       throw error;
     }
     statement.pageCount = extracted.pageCount;
+    statement.bankIdentification = bankManuallySelected ? 'user-selected' : 'detected';
     if (!statement.currency) throw new ImportInputError('The statement currency could not be identified.');
     if (!['USD', 'TTD'].includes(profileCurrency)) throw new ImportInputError('Your profile currency could not be confirmed.');
     if (!Array.isArray(statement.transactions) || statement.transactions.length > MAX_REVIEW_ROWS) throw new ImportInputError('This statement has too many transactions to review.');
-    const normalized = statement.transactions.map(transaction => normalizeTransaction(transaction));
+    const normalized = statement.transactions.map(transaction => {
+      const row = normalizeTransaction(transaction);
+      if (!bankManuallySelected) return row;
+      return { ...row, requiresReview: true, reviewReason: [row.reviewReason, 'Bank selected manually; verify this transaction against your statement.'].filter(Boolean).join(' ') };
+    });
     const converter = createCurrencyConverter({ fetchRates });
     const converted = await converter(normalized, profileCurrency, statement.statementPeriod);
     const expiresAt = new Date(now() + IMPORT_LIFETIME_MS).toISOString();

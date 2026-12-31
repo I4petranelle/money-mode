@@ -7,4 +7,8 @@ function detectBank(text) {
   return profiles.find(profile => profile.identify(text)) || null;
 }
 
-module.exports = { detectBank, profiles };
+function getBankProfile(id) {
+  return profiles.find(profile => profile.id === id) || null;
+}
+
+module.exports = { detectBank, getBankProfile, profiles };

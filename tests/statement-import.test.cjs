@@ -106,6 +106,22 @@ test('reports unsupported Republic Bank statement currencies as an input error',
   await assert.rejects(service.createReview({ pdfBuffer: pdf, subject: 'user-one', profileCurrency: 'TTD', existingTransactions: [] }), ImportInputError);
 });
 
+test('allows an explicit bank selection for an image-only logo and requires transaction review', async () => {
+  const writes = [];
+  const service = createStatementImportService({ cipher: cipherForTests(), writeTransaction: async (...args) => writes.push(args) });
+  const pdfBuffer = makePdf([sampleText.split('\n').slice(1)]);
+  const input = { pdfBuffer, subject: 'user-one', profileCurrency: 'TTD', existingTransactions: [] };
+  await assert.rejects(service.createReview(input), /bank could not be detected/i);
+  await assert.rejects(service.createReview({ ...input, bankProfile: 'unknown' }), /select a supported bank/i);
+  const { token, review } = await service.createReview({ ...input, bankProfile: 'republic-bank-tt' });
+  assert.equal(review.statement.bankIdentification, 'user-selected');
+  assert.equal(review.validation.valid, true);
+  assert.ok(review.transactions.every(row => row.requiresReview && !row.selected && /bank selected manually/i.test(row.reviewReason)));
+  const edits = review.transactions.map(row => ({ id: row.id, selected: true, date: row.date, description: row.description, type: row.type, category: row.category, amountMinor: row.amountMinor, reviewed: false, duplicateOverride: false }));
+  await assert.rejects(service.approve({ token, subject: input.subject, edits, confirmation: true, existingTransactions: [], profileCurrency: 'TTD' }), /review all selected/i);
+  assert.equal(writes.length, 0);
+});
+
 test('rejects malformed, empty, scanned, oversized, and over-page-limit PDFs', async () => {
   await assert.rejects(extractPdfText(Buffer.from('%PDF-not-a-valid-document')), /valid, text-based PDF/);
   await assert.rejects(extractPdfText(makePdf([[]])), /too little selectable text/);

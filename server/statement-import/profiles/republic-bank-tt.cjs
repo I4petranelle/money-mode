@@ -135,8 +135,8 @@ function classifyRow(row, statement, previousBalance, summary, tableHasDebitCred
   };
 }
 
-function parseStatementText(text) {
-  if (typeof text !== 'string' || !identify(text)) throw new ProfileParseError('Unsupported or unrecognized bank statement.');
+function parseStatementText(text, { bankSelected = false } = {}) {
+  if (typeof text !== 'string' || (!bankSelected && !identify(text))) throw new ProfileParseError('Unsupported or unrecognized bank statement.');
   const lines = text.split(/\r?\n/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const flattened = lines.join(' ');
   const tableStart = lines.findIndex(line => /\bdate\b/i.test(line) && /\bdescription\b/i.test(line));

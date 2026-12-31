@@ -64,6 +64,31 @@ function prepareTransactionForm(fixture) {
   fixture.context.toast = () => {};
 }
 
+test('statement upload sends an explicitly selected bank and permits reselecting a file', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  const listeners = {};
+  const file = { name: 'statement.pdf', size: 100, type: 'application/pdf' };
+  fixture.elements.statementPdfFile = { files: [file], value: 'statement.pdf', addEventListener(name, callback) { listeners[name] = callback; } };
+  fixture.elements.statementDropZone = { classList: makeClassList(), addEventListener() {} };
+  fixture.elements.statementBank = { value: 'republic-bank-tt' };
+  let request;
+  fixture.context.XMLHttpRequest = class {
+    constructor() { request = this; this.headers = {}; this.upload = {}; }
+    open(method, url) { this.method = method; this.url = url; }
+    setRequestHeader(name, value) { this.headers[name] = value; }
+    send(value) { this.body = value; }
+  };
+  fixture.context.setAccountNavigation = () => {};
+  fixture.context.setStatementImportProgress = () => {};
+  fixture.context.renderStatementImportUpload();
+  assert.match(fixture.dashboard.innerHTML, /Detect automatically/);
+  listeners.change();
+  assert.equal(fixture.elements.statementPdfFile.value, '');
+  assert.equal(request.url, '/api/statement-import/upload');
+  assert.equal(request.headers['X-Statement-Bank'], 'republic-bank-tt');
+  assert.equal(request.body, file);
+});
+
 test('signed-out users can start Google sign-in', async () => {
   const fixture = loadApp(async () => ({ ok: true, json: async () => ({ authenticated: false }) }));
   await fixture.context.refreshGoogleConnection();
