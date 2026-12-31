@@ -1,3 +1,15 @@
+const { isCalendarDate } = require('./calendar-date.cjs');
+
+function validateFlight(flight) {
+  if (!flight || typeof flight !== 'object' || Array.isArray(flight)) return null;
+  if (!isCalendarDate(flight.date) || flight.date.startsWith('0000-')) return null;
+  if (typeof flight.time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(flight.time)) return null;
+  for (const field of ['airline', 'origin', 'destination']) {
+    if (typeof flight[field] !== 'string' || !flight[field].trim() || flight[field].trim().length > 80) return null;
+  }
+  return { date: flight.date, time: flight.time, airline: flight.airline.trim(), origin: flight.origin.trim(), destination: flight.destination.trim() };
+}
+
 function validateTripBudget(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const { travelerCount, exchangeRate, contingencyPercent, items } = value;
@@ -62,4 +74,4 @@ function summarizeTripBudget(settings, items) {
   };
 }
 
-module.exports = { validateTripBudget, summarizeTripBudget };
+module.exports = { validateFlight, validateTripBudget, summarizeTripBudget };

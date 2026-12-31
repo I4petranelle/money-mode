@@ -7,10 +7,10 @@ async function seedTripBudget(client) {
     const s = defaults.settings;
     const inserted = await client.query(
       `INSERT INTO trip_budget_settings
-        (trip_id, trip_name, start_date, flight_date, flight_time, cruise_name, cruise_start, cruise_end, traveler_count, exchange_rate, contingency_percent)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        (trip_id, trip_name, start_date, flight_date, flight_time, cruise_name, cruise_start, cruise_end, traveler_count, exchange_rate, contingency_percent, flight_airline, flight_origin, flight_destination)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (trip_id) DO NOTHING RETURNING trip_id`,
-      [s.tripId, s.tripName, s.startDate, s.flightDate, s.flightTime, s.cruiseName, s.cruiseStart, s.cruiseEnd, s.travelerCount, s.exchangeRate, s.contingencyPercent]
+      [s.tripId, s.tripName, s.startDate, s.flightDate, s.flightTime, s.cruiseName, s.cruiseStart, s.cruiseEnd, s.travelerCount, s.exchangeRate, s.contingencyPercent, s.flightAirline, s.flightOrigin, s.flightDestination]
     );
     if (inserted.rows.length) {
       for (let index = 0; index < defaults.items.length; index += 1) {

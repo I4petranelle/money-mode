@@ -14,17 +14,18 @@ function response() {
 }
 
 function fixture(session, authError = false) {
-  let saved = null;
+  let saved = null, savedFlight = null;
   const budget = { settings: defaults.settings, items: defaults.items };
   const handler = createTripBudgetHandler({
     auth: { async getSession() { if (authError) throw new Error('Auth unavailable'); return session; } },
     tripBudgetStore: {
       async getTripBudget() { return budget; },
       async replaceTripBudget(update) { saved = update; return { settings: { ...defaults.settings, ...update }, items: update.items }; },
+      async updateFlight(flight) { savedFlight = flight; return { settings: defaults.settings, items: defaults.items }; },
     },
     origin: 'https://staging.example'
   });
-  return { handler, saved: () => saved };
+  return { handler, saved: () => saved, savedFlight: () => savedFlight };
 }
 
 test('trip budget is publicly viewable while editing remains admin-only', async () => {
@@ -68,4 +69,23 @@ test('admin can save traveler count and an added item', async () => {
   assert.equal(result.statusCode, 200);
   assert.equal(admin.saved().travelerCount, 4);
   assert.equal(result.body.items[0].id, 'extra-bag');
+});
+
+test('flight edits require an admin and same-origin request, and leave the budget untouched', async () => {
+  const flight = { airline: 'Caribbean Airlines', origin: 'Port of Spain', destination: 'New York', date: '2027-03-25', time: '08:30' };
+  const guest = fixture(null), denied = response();
+  await guest.handler({ method: 'PATCH', headers: { origin: 'https://staging.example' }, body: flight }, denied);
+  assert.equal(denied.statusCode, 401);
+  const admin = fixture({ is_admin: true }), wrongOrigin = response();
+  await admin.handler({ method: 'PATCH', headers: { origin: 'https://other.example' }, body: flight }, wrongOrigin);
+  assert.equal(wrongOrigin.statusCode, 403);
+  const invalid = response();
+  await admin.handler({ method: 'PATCH', headers: { origin: 'https://staging.example' }, body: { ...flight, date: '2027-02-30' } }, invalid);
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(admin.savedFlight(), null);
+  const result = response();
+  await admin.handler({ method: 'PATCH', headers: { origin: 'https://staging.example' }, body: flight }, result);
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(admin.savedFlight(), flight);
+  assert.equal(admin.saved(), null);
 });

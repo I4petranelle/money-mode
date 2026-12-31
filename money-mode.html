@@ -919,7 +919,7 @@ function checkPendingTransaction(records){
     return !!pending;
   }catch(error){return true}
 }
-function tripFlightCountdown(value){var flight=calendarDate(value);if(!flight)return "Trip date unavailable";var now=new Date(),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.ceil((flight.getTime()-today)/86400000);return days>0?'Miami flight in '+days+' days':days===0?'Miami flight is today':'Florida trip has started'}
+function tripFlightCountdown(value){var flight=calendarDate(value);if(!flight)return "Trip date unavailable";var now=new Date(),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()),days=Math.ceil((flight.getTime()-today)/86400000);return days>0?'Flight in '+days+' '+(days===1?'day':'days'):days===0?'Flight is today':'Flight has departed'}
 function renderAccountDashboard(records){
   var profile=records.Profile[0],month=monthKey();
   var transactions=records.Transactions,assets=records.Assets,liabilities=records.Liabilities,receivables=records.Receivables,repayments=records.Repayments;

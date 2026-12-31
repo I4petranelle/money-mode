@@ -74,7 +74,10 @@ all accounts are denied admin access.
 The public `/trip-budget` page shows the Florida and Royal Caribbean 2027 group
 estimate without requiring an InBalance account. Admins signed in with an
 allowlisted Google account can change the traveler count, exchange rate,
-contingency, and budget items from that page. The initial estimate is seeded
+contingency, budget items, and departure flight airline, cities, date and time
+from that page. Flight edits update the countdown without rewriting budget
+items. Apply the schema before serving this change to add the flight fields
+without changing existing trip details. The initial estimate is seeded
 once from the supplied trip plan; future deployments do not restore items that
 an admin deletes. Only signed-in users whose verified Google email is on the
 traveler list see its link and flight countdown on their dashboard. The trip page

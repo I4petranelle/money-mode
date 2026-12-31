@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS trip_budget_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE trip_budget_settings ADD COLUMN IF NOT EXISTS flight_airline TEXT NOT NULL DEFAULT 'American Airlines';
+ALTER TABLE trip_budget_settings ADD COLUMN IF NOT EXISTS flight_origin TEXT NOT NULL DEFAULT 'Port of Spain';
+ALTER TABLE trip_budget_settings ADD COLUMN IF NOT EXISTS flight_destination TEXT NOT NULL DEFAULT 'Miami';
+
 CREATE TABLE IF NOT EXISTS trip_budget_items (
   item_id TEXT PRIMARY KEY,
   trip_id TEXT NOT NULL REFERENCES trip_budget_settings(trip_id) ON DELETE CASCADE,

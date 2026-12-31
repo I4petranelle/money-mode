@@ -7,6 +7,9 @@ function mapSettings(row) {
     startDate: row.start_date,
     flightDate: row.flight_date,
     flightTime: row.flight_time,
+    flightAirline: row.flight_airline,
+    flightOrigin: row.flight_origin,
+    flightDestination: row.flight_destination,
     cruiseName: row.cruise_name,
     cruiseStart: row.cruise_start,
     cruiseEnd: row.cruise_end,
@@ -79,6 +82,28 @@ function createTripBudgetStore(pool) {
     }
   }
 
+  async function updateFlight({ date, time, airline, origin, destination }) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        `UPDATE trip_budget_settings SET flight_date = $2, flight_time = $3, flight_airline = $4,
+          flight_origin = $5, flight_destination = $6, updated_at = NOW()
+         WHERE trip_id = $1 RETURNING trip_id`,
+        [TRIP_ID, date, time, airline, origin, destination]
+      );
+      if (updated.rowCount !== 1) throw new Error('Trip budget is not initialized');
+      const budget = await readTripBudget(client);
+      await client.query('COMMIT');
+      return budget;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function listTravelers() {
     const result = await pool.query('SELECT email, created_at FROM trip_budget_travelers ORDER BY email');
     return result.rows;
@@ -100,7 +125,7 @@ function createTripBudgetStore(pool) {
     return result.rowCount > 0;
   }
 
-  return { getTripBudget, replaceTripBudget, listTravelers, addTraveler, removeTraveler };
+  return { getTripBudget, replaceTripBudget, updateFlight, listTravelers, addTraveler, removeTraveler };
 }
 
 module.exports = { createTripBudgetStore, TRIP_ID };
