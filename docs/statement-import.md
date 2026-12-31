@@ -6,7 +6,7 @@ The importer accepts text-based PDF statements and currently recognizes only the
 
 The upload limit is 3,500,000 bytes (3.5 MB), 50 pages, 500 extracted transactions, and 500,000 extracted text characters. This leaves headroom below Vercel's default 4.5 MB Function request-body limit. The API requires a `.pdf` filename, `application/pdf` request content type, and a valid PDF signature/structure.
 
-The parser uses Mozilla's `pdfjs-dist` 5.4.624 (Node.js 22.3+ compatible). Its npm package is about 10 MB packed / 37.6 MB unpacked. The normal static build does not measure the deployed serverless function bundle.
+The parser uses Mozilla's `pdfjs-dist` 5.4.624 (Node.js 22.3+ compatible) and `@napi-rs/canvas` for its Node.js graphics primitives. The PDF.js worker is explicitly included for serverless deployments. The normal static build does not measure the deployed serverless function bundle.
 
 The 3.5 MB application limit is enforced in the browser and server, keeping uploaded PDF bodies below Vercel's default request-body limit without requiring large-request-body platform configuration.
 

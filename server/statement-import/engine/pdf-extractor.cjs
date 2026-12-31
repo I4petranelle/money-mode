@@ -1,3 +1,5 @@
+const { pathToFileURL } = require('node:url');
+
 const MAX_PDF_BYTES = 3500000;
 const MAX_PAGES = 50;
 const MAX_EXTRACTED_CHARACTERS = 500000;
@@ -25,9 +27,14 @@ function groupPageItems(items) {
 async function extractPdfText(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 16 || buffer.length > MAX_PDF_BYTES) throw new PdfInputError('Invalid PDF file.');
   if (!buffer.subarray(0, 8).toString('ascii').startsWith('%PDF-')) throw new PdfInputError('Invalid PDF file.');
+  const canvas = require('@napi-rs/canvas');
+  for (const name of ['DOMMatrix', 'ImageData', 'Path2D']) {
+    if (!globalThis[name]) globalThis[name] = canvas[name];
+  }
+  const { getDocument, GlobalWorkerOptions, VerbosityLevel } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  GlobalWorkerOptions.workerSrc = pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href;
   let pdf;
   try {
-    const { getDocument, VerbosityLevel } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     pdf = await getDocument({
       data: new Uint8Array(buffer),
       isEvalSupported: false,
@@ -51,7 +58,9 @@ async function extractPdfText(buffer) {
     return { text, pageCount: pdf.numPages };
   } catch (error) {
     if (error instanceof PdfInputError) throw error;
-    throw new PdfInputError('The PDF could not be read. Check that it is a valid, text-based PDF.');
+    if (error && error.name === 'PasswordException') throw new PdfInputError('This PDF is password-protected. Upload an unlocked copy.');
+    if (error && (error.name === 'InvalidPDFException' || error.name === 'FormatError')) throw new PdfInputError('The PDF could not be read. Check that it is a valid, text-based PDF.');
+    throw error;
   } finally {
     if (pdf) await pdf.destroy();
   }

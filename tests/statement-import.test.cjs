@@ -113,6 +113,21 @@ test('rejects malformed, empty, scanned, oversized, and over-page-limit PDFs', a
   await assert.rejects(extractPdfText(makePdf(Array.from({ length: MAX_PAGES + 1 }, () => ['page']))), /between 1 and 50 pages/);
 });
 
+test('reports missing parser dependencies as server failures, not invalid PDFs', async () => {
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  const failure = new Error('Parser dependency unavailable');
+  try {
+    Module._load = function (name, ...args) {
+      if (name === '@napi-rs/canvas') throw failure;
+      return originalLoad.call(this, name, ...args);
+    };
+    await assert.rejects(extractPdfText(makePdf([['Synthetic statement text']])), error => error === failure);
+  } finally {
+    Module._load = originalLoad;
+  }
+});
+
 test('accepts a text PDF containing multiple pages', async () => {
   const extracted = await extractPdfText(makePdf([['Republic Bank Limited'], ['Account activity']]));
   assert.equal(extracted.pageCount, 2);
