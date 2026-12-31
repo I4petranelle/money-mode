@@ -177,6 +177,8 @@ aside{border-right:1px solid var(--line);padding:22px 14px;background:var(--surf
 .progress span{display:block;height:100%;background:var(--blue-mid);border-radius:99px}
 .budget-row{margin:16px 0}
 .budget-row:first-child{margin-top:4px}
+.budget-entry{display:flex;align-items:flex-start;gap:8px}
+.budget-content{flex:1;min-width:0}
 .budget-meta{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;margin-bottom:7px}
 .budget-meta small{color:var(--faint)}
 .checkrow{display:flex;gap:11px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line-soft);font-size:14px;cursor:pointer;min-height:44px}
@@ -488,7 +490,7 @@ html[data-deployment="production"] .testing-notice{display:none}
   .account-dashboard .balance-content .amount{font-size:12px}
 }
 @media(max-width:760px){
-  .account-dashboard .tx-entry,.account-dashboard .balance-entry{display:block;position:relative;overflow:hidden;padding:0}
+  .account-dashboard .tx-entry,.account-dashboard .balance-entry,.account-dashboard .budget-entry{display:block;position:relative;overflow:hidden;padding:0}
   .account-dashboard .tx-entry .tx-content{position:relative;z-index:1;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:58px;padding:7px 0;background:var(--surface);transition:transform .2s ease}
   .account-dashboard .tx-entry .txicon{width:36px;height:36px;border-radius:8px;grid-column:1;grid-row:1}
   .account-dashboard .tx-entry .txmain{grid-column:2;grid-row:1;min-width:0}
@@ -498,9 +500,10 @@ html[data-deployment="production"] .testing-notice{display:none}
   .account-dashboard .tx-entry .amount{grid-column:3;grid-row:1;white-space:nowrap;overflow-wrap:normal;min-width:0;font-size:13px}
   .account-dashboard .balance-content{position:relative;z-index:1;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:54px;padding:7px 0;background:var(--surface);transition:transform .2s ease}
   .account-dashboard .balance-content .amount{grid-column:3;white-space:nowrap}
-  .account-dashboard .tx-entry .row-actions,.account-dashboard .balance-entry .row-actions{position:absolute;z-index:0;right:0;top:50%;transform:translateY(-50%);display:flex;gap:3px}
-  .account-dashboard .tx-entry .row-actions .icon-btn,.account-dashboard .balance-entry .row-actions .icon-btn{flex:0 0 36px}
-  .account-dashboard .tx-entry.swipe-open .tx-content,.account-dashboard .tx-entry:focus-within .tx-content,.account-dashboard .balance-entry.swipe-open .balance-content,.account-dashboard .balance-entry:focus-within .balance-content{transform:translateX(-78px)}
+  .account-dashboard .budget-content{position:relative;z-index:1;background:var(--surface);transition:transform .2s ease}
+  .account-dashboard .tx-entry .row-actions,.account-dashboard .balance-entry .row-actions,.account-dashboard .budget-entry .row-actions{position:absolute;z-index:0;right:0;top:50%;transform:translateY(-50%);display:flex;gap:3px}
+  .account-dashboard .tx-entry .row-actions .icon-btn,.account-dashboard .balance-entry .row-actions .icon-btn,.account-dashboard .budget-entry .row-actions .icon-btn{flex:0 0 36px}
+  .account-dashboard .tx-entry.swipe-open .tx-content,.account-dashboard .tx-entry:focus-within .tx-content,.account-dashboard .balance-entry.swipe-open .balance-content,.account-dashboard .balance-entry:focus-within .balance-content,.account-dashboard .budget-entry.swipe-open .budget-content,.account-dashboard .budget-entry:focus-within .budget-content{transform:translateX(-78px)}
 }
 .statement-import-card{margin-bottom:14px}
 .statement-bank-brand{display:flex;align-items:center;gap:10px;font-weight:700}
@@ -514,6 +517,7 @@ html[data-deployment="production"] .testing-notice{display:none}
 .statement-import-summary dt{font-size:11px;color:var(--muted);font-weight:700}
 .statement-import-summary dd{margin:4px 0 0;font-size:13px;font-weight:700;overflow-wrap:anywhere}
 .statement-import-summary input{max-width:100%}
+.statement-confirm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
 .statement-review-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
 .statement-review-table{width:100%;min-width:1120px;border-collapse:collapse;font-size:12px}
 .statement-review-table th,.statement-review-table td{padding:9px 8px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}
@@ -949,7 +953,7 @@ function renderAccountDashboard(records){
     '<div class="grid stats">'+stat("Net worth",amount(net),owed?"Assets and money owed less liabilities":"Assets less liabilities")+stat("Income this month",amount(income),"Recorded this month","positive")+stat("Expenses this month",amount(expense),"Recorded this month","negative")+stat("Net cash flow",amount(cashflow),"Income and repayments less expenses",cashflow>=0?"positive":"negative")+'</div>'+
     '<section class="card" style="margin-bottom:14px"><div class="section-title"><div><div class="eyebrow">Your financial position</div><h3 style="margin:3px 0 0">Savings &amp; loans</h3></div><button class="btn ghost small" onclick="goAccount(\'networth\')">View net worth</button></div><div class="grid two" style="margin-top:6px"><div><div class="stat-label">Savings &amp; assets</div><div class="stat-value positive" style="font-size:23px">'+amount(assetTotal)+'</div>'+(owed?'<div class="stat-foot">Includes money owed to you</div>':'')+'<button class="btn small" style="margin-top:10px" onclick="openAccountBalance(\'savings\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add savings balance</button></div><div><div class="stat-label">Loans &amp; debt</div><div class="stat-value" style="font-size:23px">'+amount(liabilityTotal)+'</div><div class="stat-foot">'+liabilities.length+' balances recorded</div><button class="btn secondary small" style="margin-top:10px" onclick="openAccountBalance(\'loan\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add current loan</button></div></div></section>'+
     '<div class="grid two"><section class="card"><div class="section-title"><h3>Recent activity</h3><button class="btn ghost small" onclick="goAccount(\'activity\')">See all</button></div>'+(recent.map(function(tx){return accountTxRow(tx)}).join("")||'<div class="empty">No transactions recorded yet.</div>')+'</section>'+
-    '<section class="grid" style="align-content:start"><div class="card" id="accountBudgets"><div class="section-title"><h3>Budget pulse</h3><button class="btn ghost small" onclick="openAccountBudget()" '+(accountWriteBlocked?'disabled':'')+'>+ Add</button></div>'+((records.Budgets||[]).map(function(budget){var used=totalMinor(current.filter(function(tx){return tx.type==="expense"&&tx.category===budget.category}),"amountMinor"),remaining=budget.limitMinor-used,pct=Math.min(100,used/budget.limitMinor*100),status=budgetStatus(used,budget.limitMinor),editable=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(budget.id);return '<div class="budget-row"><div class="budget-meta"><strong>'+esc(budget.category)+'</strong><span class="amount">'+amount(Math.abs(remaining))+(remaining<0?' over':' left')+(editable?'<button class="icon-btn" type="button" title="Edit budget" aria-label="Edit budget" data-budget-id="'+esc(budget.id)+'" onclick="openAccountBudget(this.dataset.budgetId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.edit+'</button><button class="icon-btn" type="button" title="Delete budget" aria-label="Delete budget" data-budget-id="'+esc(budget.id)+'" onclick="openAccountBudgetDelete(this.dataset.budgetId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.trash+'</button>':'')+'</span></div><div class="progress"><span style="width:'+pct+'%;background:'+status.color+'"></span></div><small class="muted">'+amount(used)+' of '+amount(budget.limitMinor)+' · </small><small style="color:'+status.color+'">'+status.label+'</small></div>'}).join("")||'<div class="empty">No budgets yet.</div>')+'</div></section></div>'+
+    '<section class="grid" style="align-content:start"><div class="card" id="accountBudgets"><div class="section-title"><h3>Budget pulse</h3><button class="btn ghost small" onclick="openAccountBudget()" '+(accountWriteBlocked?'disabled':'')+'>+ Add</button></div>'+((records.Budgets||[]).map(function(budget){var used=totalMinor(current.filter(function(tx){return tx.type==="expense"&&tx.category===budget.category}),"amountMinor"),remaining=budget.limitMinor-used,pct=Math.min(100,used/budget.limitMinor*100),status=budgetStatus(used,budget.limitMinor),editable=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(budget.id);return '<div class="budget-row budget-entry"><div class="budget-content"><div class="budget-meta"><strong>'+esc(budget.category)+'</strong><span class="amount">'+amount(Math.abs(remaining))+(remaining<0?' over':' left')+'</span></div><div class="progress"><span style="width:'+pct+'%;background:'+status.color+'"></span></div><small class="muted">'+amount(used)+' of '+amount(budget.limitMinor)+' · </small><small style="color:'+status.color+'">'+status.label+'</small></div>'+(editable?'<div class="row-actions"><button class="icon-btn" type="button" title="Edit budget" aria-label="Edit budget" data-budget-id="'+esc(budget.id)+'" onclick="openAccountBudget(this.dataset.budgetId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.edit+'</button><button class="icon-btn" type="button" title="Delete budget" aria-label="Delete budget" data-budget-id="'+esc(budget.id)+'" onclick="openAccountBudgetDelete(this.dataset.budgetId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.trash+'</button></div>':'')+'</div>'}).join("")||'<div class="empty">No budgets yet.</div>')+'</div></section></div>'+
     '<div class="grid dash-bottom" style="margin-top:14px"><section class="card"><div class="section-title"><div><div class="eyebrow">Your money snapshot</div><h3 style="margin:3px 0 0">You\'re making moves</h3></div><span class="tag">This month</span></div><div class="health-track"><div class="health-ring" style="background:conic-gradient(var(--blue-mid) 0 '+leftoverPct+'%,var(--line-soft) '+leftoverPct+'% 100%)"><strong>'+(income?leftoverPct+'%':'—')+'</strong><small>left over</small></div><div class="health-copy"><strong>'+amount(remainingIncome)+'</strong><span>'+(income?'Income remaining after recorded expenses':'No income recorded this month')+'</span></div></div></section><section class="card"><div class="section-title"><div><div class="eyebrow">Keep going</div><h3 style="margin:3px 0 0">Goals &amp; rewards</h3></div></div>'+(topGoal?'<div class="goal"><span>'+esc(topGoal.name)+'</span><b>'+amount(topGoal.progressMinor)+' / '+amount(topGoal.targetMinor)+'</b></div><div class="progress"><span style="width:'+Math.min(100,topGoal.progressMinor/topGoal.targetMinor*100)+'%"></span></div>':'<p class="muted" style="font-size:13px">No goals yet.</p>')+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn secondary small" onclick="goAccount(\'goals\')">Goals</button><button class="btn ghost small" onclick="goAccount(\'rewards\')">View rewards</button></div></section></div>'+
     '<div class="hide"><div class="grid two" id="accountBalances" style="margin-top:14px"><section class="card"><div class="section-title"><h3>Savings &amp; assets</h3><button class="btn ghost small" onclick="openAccountBalance(\'savings\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add</button></div>'+(assets.map(function(item){return accountBalanceRow(item,"Asset")}).join("")||'<div class="empty">No assets recorded yet.</div>')+'<h3 style="margin:18px 0 0;font-size:15px">Total assets · '+amount(assetTotal)+'</h3>'+(owed?'<p class="fineprint">Includes '+amount(owed)+' owed to you.</p>':'')+'</section><section class="card"><div class="section-title"><h3>Loans &amp; debt</h3><button class="btn ghost small" onclick="openAccountBalance(\'loan\')" '+(accountWriteBlocked?'disabled':'')+'>+ Add</button></div>'+(liabilities.map(function(item){return accountBalanceRow(item,"Liability")}).join("")||'<div class="empty">No debts recorded yet.</div>')+'<h3 style="margin:18px 0 0;font-size:15px">Total liabilities · '+amount(liabilityTotal)+'</h3></section></div>'+
     '<section class="card" id="accountGoals" style="margin-top:14px"><div class="section-title"><h3>Goals</h3><button class="btn ghost small" onclick="openAccountGoal()" '+(accountWriteBlocked?'disabled':'')+'>+ Add</button></div>'+((records.Goals||[]).map(function(goal){var pct=Math.min(100,goal.progressMinor/goal.targetMinor*100),editable=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(goal.id);return '<div class="goalcard"><div class="goal"><strong>'+esc(goal.name)+'</strong><span class="amount">'+amount(goal.progressMinor)+' / '+amount(goal.targetMinor)+(editable?'<button class="icon-btn" type="button" title="Edit goal" aria-label="Edit goal" data-goal-id="'+esc(goal.id)+'" onclick="openAccountGoal(this.dataset.goalId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.edit+'</button><button class="icon-btn" type="button" title="Delete goal" aria-label="Delete goal" data-goal-id="'+esc(goal.id)+'" onclick="openAccountGoalDelete(this.dataset.goalId)" '+(accountWriteBlocked?'disabled':'')+'>'+ICONS.trash+'</button>':'')+'</span></div><div class="progress"><span style="width:'+pct+'%"></span></div></div>'}).join("")||'<div class="empty">No goals yet.</div>')+'</section>'+
@@ -1355,10 +1359,8 @@ async function approveStatementImport(skipReview){
     if(!selected.length){statementImportBusy=false;statementImportMessage="Select at least one transaction to import.";renderStatementImportReview();return}
     if(selected.some(function(row){return row.duplicate.status==="requires-review"})){statementImportBusy=false;statementImportMessage="A selected transaction needs more information. Check its details and recheck.";renderStatementImportReview();return}
     if(selected.some(function(row){return row.duplicate.status==="exact-duplicate"&&!row.duplicateOverride})){statementImportBusy=false;statementImportMessage="Confirm any exact duplicates in their transaction details before importing.";renderStatementImportReview();return}
-    var totals=refreshed.review.totals;
-    var confirmation="Import "+totals.selectedCount+" transaction(s) and exclude "+totals.excludedCount+"? "+totals.flaggedCount+" selected item(s) are flagged.\n\nIncome: "+statementMoney(totals.incomeMinor,accountRecords.Profile[0].currency)+"\nExpenses: "+statementMoney(totals.expenseMinor,accountRecords.Profile[0].currency)+"\n\n"+(skipReview?"You are accepting these transactions without reviewing each one. They may contain errors.":"By confirming, you acknowledge that you reviewed each selected transaction and any duplicate warnings.")+" Only selected transactions will be saved.";
     setStatementImportReviewMessage("",false);
-    if(!window.confirm(confirmation)){statementImportBusy=false;button.disabled=false;return}
+    if(!await confirmStatementImport(refreshed.review.totals,skipReview)){statementImportBusy=false;button.disabled=false;button.focus();return}
     if(!skipReview)edits=edits.map(function(edit){return edit.selected?Object.assign({},edit,{reviewed:true}):edit});
     var expectedDuplicates=selected.map(function(row){return {id:row.id,status:row.duplicate.status,reason:row.duplicate.reason}});
     try{sessionStorage.setItem(pendingTransactionKey(accountRecords),"import:"+selected.map(function(row){return row.id}).join(","))}
@@ -1412,7 +1414,7 @@ function accountTxRow(tx,grouped){
 
 var accountTxSwipeStart=null;
 document.addEventListener("touchstart",function(event){
-  var row=event.target.closest(".account-dashboard .tx-entry,.account-dashboard .balance-entry"),touch=event.changedTouches&&event.changedTouches[0];
+  var row=event.target.closest(".account-dashboard .tx-entry,.account-dashboard .balance-entry,.account-dashboard .budget-entry"),touch=event.changedTouches&&event.changedTouches[0];
   if(!row||!touch||!row.querySelector(".row-actions"))return;
   accountTxSwipeStart={row:row,x:touch.clientX,y:touch.clientY};
 },{passive:true});
@@ -1423,13 +1425,13 @@ document.addEventListener("touchend",function(event){
   var dx=touch.clientX-start.x,dy=touch.clientY-start.y;
   if(Math.abs(dx) < 48 || Math.abs(dy) >= 44)return;
   if(dx < 0){
-    document.querySelectorAll(".account-dashboard .tx-entry.swipe-open,.account-dashboard .balance-entry.swipe-open").forEach(function(row){if(row!==start.row)row.classList.remove("swipe-open")});
+    document.querySelectorAll(".account-dashboard .tx-entry.swipe-open,.account-dashboard .balance-entry.swipe-open,.account-dashboard .budget-entry.swipe-open").forEach(function(row){if(row!==start.row)row.classList.remove("swipe-open")});
     start.row.classList.add("swipe-open");
   }else start.row.classList.remove("swipe-open");
 },{passive:true});
 document.addEventListener("click",function(event){
-  if(event.target.closest(".account-dashboard .tx-entry,.account-dashboard .balance-entry"))return;
-  document.querySelectorAll(".account-dashboard .tx-entry.swipe-open,.account-dashboard .balance-entry.swipe-open").forEach(function(row){row.classList.remove("swipe-open")});
+  if(event.target.closest(".account-dashboard .tx-entry,.account-dashboard .balance-entry,.account-dashboard .budget-entry"))return;
+  document.querySelectorAll(".account-dashboard .tx-entry.swipe-open,.account-dashboard .balance-entry.swipe-open,.account-dashboard .budget-entry.swipe-open").forEach(function(row){row.classList.remove("swipe-open")});
 });
 
 function openAccountTransaction(transactionId){
@@ -1739,11 +1741,38 @@ async function signOutGoogle(){
 
 /* ---------- Modals ---------- */
 function openModal(content){document.getElementById("modal").innerHTML=content;document.getElementById("modalBack").classList.add("show")}
-function closeModal(){if(accountTxSaving){toast("Please wait for the save to finish.");return}document.getElementById("modalBack").classList.remove("show");if(accountWriteBlocked&&accountRecords)refreshAccountView(accountRecords)}
+function closeModal(){if(accountTxSaving){toast("Please wait for the save to finish.");return}finishStatementImportConfirmation(false);document.getElementById("modalBack").classList.remove("show");if(accountWriteBlocked&&accountRecords)refreshAccountView(accountRecords)}
 document.getElementById("modalBack").addEventListener("click",function(e){if(e.target.id==="modalBack")closeModal()});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){closeModal();closeAccountMenu()}});
 function modalHead(kicker,title,sub){
   return '<div class="modalhead"><div><div class="eyebrow">'+kicker+'</div><h2>'+title+'</h2>'+(sub?'<div class="muted" style="font-size:13px">'+sub+'</div>':"")+'</div><button class="icon-btn" aria-label="Close" onclick="closeModal()">&times;</button></div>';
+}
+var statementImportConfirmation=null;
+function finishStatementImportConfirmation(accepted){
+  if(!statementImportConfirmation)return;
+  var resolve=statementImportConfirmation,modal=document.getElementById("modal");
+  statementImportConfirmation=null;modal.removeAttribute("aria-label");modal.onkeydown=null;resolve(accepted);
+}
+function confirmStatementImport(totals,skipReview){
+  return new Promise(function(resolve){
+    statementImportConfirmation=resolve;
+    var currency=accountRecords.Profile[0].currency;
+    openModal(modalHead("Statement import","Confirm import")+
+      '<p class="statement-import-status">'+esc(totals.selectedCount)+' selected · '+esc(totals.excludedCount)+' excluded · '+esc(totals.flaggedCount)+' flagged</p>'+
+      '<dl class="statement-import-summary statement-confirm-summary"><div><dt>Income</dt><dd>'+esc(statementMoney(totals.incomeMinor,currency))+'</dd></div><div><dt>Expenses</dt><dd>'+esc(statementMoney(totals.expenseMinor,currency))+'</dd></div></dl>'+
+      '<p class="statement-import-status">'+(skipReview?'You accept these transactions without reviewing each one; they may contain errors.':'I have reviewed the selected transactions and any duplicate warnings.')+'</p>'+
+      '<div class="actions"><button class="btn ghost small" type="button" id="statementConfirmCancel" onclick="closeModal()">Cancel</button><button class="btn small" type="button" id="statementConfirmImport">Import transactions</button></div>');
+    var modal=document.getElementById("modal");
+    modal.setAttribute("aria-label","Confirm statement import");
+    modal.onkeydown=function(event){
+      if(event.key!=="Tab")return;
+      var buttons=modal.querySelectorAll("button:not([disabled])"),first=buttons[0],last=buttons[buttons.length-1];
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+    };
+    document.getElementById("statementConfirmImport").addEventListener("click",function(){finishStatementImportConfirmation(true);closeModal()});
+    document.getElementById("statementConfirmCancel").focus();
+  });
 }
 var confirmAction=null;
 function askConfirm(title,msg,btnLabel,action){

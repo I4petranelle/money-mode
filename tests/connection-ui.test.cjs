@@ -36,11 +36,12 @@ function loadApp(fetch) {
   const sessionValues = new Map();
   const sessionStorage = { getItem(key) { return sessionValues.get(key) || null; }, setItem(key, value) { sessionValues.set(key, value); }, removeItem(key) { sessionValues.delete(key); } };
   const elements = { connectionLoader: { hidden: true }, accountMobileNav, accountNavBackdrop, accountMenuToggle };
+  const listeners = {};
   const document = {
     body: { classList: makeClassList() },
     documentElement: { dataset: { deployment: 'preview' } },
     getElementById(id) { return elements[id] || (id === 'googleConnectionStatus' ? status : id === 'googleConnectionActions' ? actions : id === 'accountMain' ? accountMain : id === 'accountDashboard' ? dashboard : id === 'accountNav' ? accountNav : id === 'privacyView' ? privacyView : { addEventListener() {} }); },
-    addEventListener() {}
+    addEventListener(name, callback) { (listeners[name] ||= []).push(callback); }
   };
   const wrappedFetch = async (url, options) => {
     const response = await fetch(url, options);
@@ -49,7 +50,7 @@ function loadApp(fetch) {
   };
   const context = vm.createContext({ document, sessionStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
   vm.runInContext(script, context);
-  return { context, status, actions, accountMain, dashboard, accountNav, accountMobileNav, accountNavBackdrop, accountMenuToggle, sessionStorage, elements, privacyView, body: document.body };
+  return { context, status, actions, accountMain, dashboard, accountNav, accountMobileNav, accountNavBackdrop, accountMenuToggle, sessionStorage, elements, listeners, privacyView, body: document.body };
 }
 
 function prepareTransactionForm(fixture) {
@@ -298,8 +299,9 @@ function prepareStatementApproval(confirm) {
   fixture.context.refreshAccountView = () => {};
   fixture.context.toast = () => {};
   fixture.context.renderStatementImportReview = () => { fixture.renderedReview = true; };
-  fixture.context.window.confirm = message => { prompts.push(message); return confirm; };
-  fixture.elements.statementImportApprove = { disabled: false };
+  const confirmStatementImport = fixture.context.confirmStatementImport;
+  fixture.context.confirmStatementImport = (totals, skipReview) => { prompts.push({ totals, skipReview }); return Promise.resolve(confirm); };
+  fixture.elements.statementImportApprove = { disabled: false, focus() {} };
   fixture.elements.statementImportDate = { value: '2025-02-05' };
   fixture.elements.statementImportMessage = { textContent: '', classList: makeClassList(), setAttribute() {} };
   fixture.elements.statementImportLoader = { hidden: true };
@@ -322,7 +324,7 @@ function prepareStatementApproval(confirm) {
     savedIds = body.edits.filter(edit => edit.selected).map(edit => edit.id);
     return { result: { savedIds, saved: savedIds.length, skipped: 0, excluded: body.edits.length - savedIds.length, warnings: 2 } };
   };
-  return { fixture, review, calls, prompts };
+  return { fixture, review, calls, prompts, confirmStatementImport };
 }
 
 test('statement choice offers individual review or confirmation without reviewing', () => {
@@ -343,7 +345,7 @@ test('import without review confirms first and excludes duplicate warnings', asy
   const { fixture, calls, prompts } = prepareStatementApproval(true);
   await fixture.context.approveStatementImport(true);
   assert.equal(calls.length, 2);
-  assert.match(prompts[0], /without reviewing each one/);
+  assert.equal(prompts[0].skipReview, true);
   const approval = calls[1].body;
   assert.equal(approval.acceptUnreviewed, true);
   assert.deepEqual(Array.from(approval.edits, edit => [edit.selected, edit.reviewed, edit.duplicateOverride]), [
@@ -361,6 +363,66 @@ test('canceling import confirmation never approves or records review', async () 
   assert.ok(calls[0].body.edits.every(edit => !edit.reviewed));
   assert.equal(fixture.sessionStorage.getItem('moneyMode.pendingTransaction.profile-one'), null);
   assert.equal(fixture.elements.statementImportLoader.hidden, true);
+});
+
+test('statement confirmation uses the app modal and waits for explicit approval', async () => {
+  const { fixture, calls, confirmStatementImport } = prepareStatementApproval(true);
+  fixture.context.confirmStatementImport = confirmStatementImport;
+  const modal = { innerHTML: '', attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } };
+  const cancel = { focus() { fixture.context.document.activeElement = this; } };
+  const confirm = { addEventListener(name, callback) { this[name] = callback; }, focus() { fixture.context.document.activeElement = this; } };
+  modal.querySelectorAll = () => [cancel, confirm];
+  fixture.elements.modal = modal;
+  fixture.elements.modalBack = { classList: makeClassList() };
+  fixture.elements.statementConfirmCancel = cancel;
+  fixture.elements.statementConfirmImport = confirm;
+
+  const pending = fixture.context.approveStatementImport(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.equal(fixture.elements.modalBack.classList.contains('show'), true);
+  assert.equal(modal.attributes['aria-label'], 'Confirm statement import');
+  assert.match(modal.innerHTML, /1 selected · 2 excluded · 1 flagged/);
+  assert.match(modal.innerHTML, /without reviewing each one/);
+  assert.equal(fixture.context.document.activeElement, cancel);
+  let prevented = false;
+  modal.onkeydown({ key: 'Tab', shiftKey: true, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(fixture.context.document.activeElement, confirm);
+  confirm.click();
+  await pending;
+  assert.equal(calls.length, 2);
+  assert.equal(fixture.elements.modalBack.classList.contains('show'), false);
+  assert.equal(modal.attributes['aria-label'], undefined);
+});
+
+test('escape closes the app confirmation without approving', async () => {
+  const { fixture, calls, confirmStatementImport } = prepareStatementApproval(true);
+  fixture.context.confirmStatementImport = confirmStatementImport;
+  fixture.elements.modal = { setAttribute() {}, removeAttribute() {} };
+  fixture.elements.modalBack = { classList: makeClassList() };
+  fixture.elements.statementConfirmCancel = { focus() {} };
+  fixture.elements.statementConfirmImport = { addEventListener() {} };
+  const pending = fixture.context.approveStatementImport(true);
+  await new Promise(resolve => setImmediate(resolve));
+  fixture.listeners.keydown[0]({ key: 'Escape' });
+  await pending;
+  assert.equal(calls.length, 1);
+  assert.equal(fixture.context.statementImportBusy, false);
+  assert.equal(fixture.elements.statementImportApprove.disabled, false);
+});
+
+test('reviewed import confirmation acknowledges review and duplicate warnings', async () => {
+  const { fixture, confirmStatementImport } = prepareStatementApproval(true);
+  fixture.elements.modal = { setAttribute() {}, removeAttribute() {} };
+  fixture.elements.modalBack = { classList: makeClassList() };
+  fixture.elements.statementConfirmCancel = { focus() {} };
+  fixture.elements.statementConfirmImport = { addEventListener() {} };
+  const pending = confirmStatementImport({ selectedCount: 2, excludedCount: 1, flaggedCount: 1, incomeMinor: 2000, expenseMinor: 0 }, false);
+  assert.match(fixture.elements.modal.innerHTML, /reviewed the selected transactions and any duplicate warnings/);
+  assert.doesNotMatch(fixture.elements.modal.innerHTML, /without reviewing each one/);
+  fixture.context.closeModal();
+  assert.equal(await pending, false);
 });
 
 test('statement import shows a loader until saving and read-back finish', async () => {
@@ -408,7 +470,7 @@ test('individual review needs one confirmation for selected rows, not another cl
   }));
   await fixture.context.approveStatementImport();
   assert.equal(calls.length, 2);
-  assert.match(prompts[0], /reviewed each selected transaction/);
+  assert.equal(prompts[0].skipReview, undefined);
   assert.deepEqual(Array.from(calls[1].body.edits, edit => edit.reviewed), [true, true, false]);
   assert.equal(calls[1].body.acceptUnreviewed, false);
 });
@@ -735,6 +797,31 @@ test('account budgets describe healthy, nearly spent and exceeded limits', () =>
   assert.match(fixture.dashboard.innerHTML, /color:var\(--amber\)">Nearly spent/);
   assert.match(fixture.dashboard.innerHTML, /color:var\(--red\)">Over budget/);
   assert.match(fixture.dashboard.innerHTML, /\$ 0\.01 over/);
+});
+
+test('budget actions use the mobile swipe row and close with other open rows', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  prepareTransactionForm(fixture);
+  fixture.context.accountRecords.Budgets = [{ id: '4a0d964b-b0c8-4cea-b0da-03f88393d775', category: 'Food', limitMinor: 10000 }];
+  fixture.context.renderAccountDashboard(fixture.context.accountRecords);
+  assert.match(fixture.dashboard.innerHTML, /class="budget-row budget-entry"><div class="budget-content"/);
+  assert.match(fixture.dashboard.innerHTML, /class="row-actions"><button[^>]+title="Edit budget"/);
+  assert.match(fixture.dashboard.innerHTML, /title="Delete budget"/);
+  const budget = { classList: makeClassList(), querySelector: () => ({}) };
+  const transaction = { classList: makeClassList(['swipe-open']) };
+  const rows = [budget, transaction];
+  fixture.context.document.querySelectorAll = selector => {
+    assert.match(selector, /budget-entry\.swipe-open/);
+    return rows.filter(row => row.classList.contains('swipe-open'));
+  };
+  const target = { closest(selector) { assert.match(selector, /budget-entry/); return budget; } };
+  fixture.listeners.touchstart[0]({ target, changedTouches: [{ clientX: 100, clientY: 10 }] });
+  fixture.listeners.touchend[0]({ changedTouches: [{ clientX: 30, clientY: 12 }] });
+  assert.equal(budget.classList.contains('swipe-open'), true);
+  assert.equal(transaction.classList.contains('swipe-open'), false);
+  fixture.listeners.touchstart[0]({ target, changedTouches: [{ clientX: 30, clientY: 10 }] });
+  fixture.listeners.touchend[0]({ changedTouches: [{ clientX: 100, clientY: 12 }] });
+  assert.equal(budget.classList.contains('swipe-open'), false);
 });
 
 test('sign-out clears the account dashboard and in-memory records', async () => {
