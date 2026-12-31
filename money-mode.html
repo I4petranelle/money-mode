@@ -515,6 +515,7 @@ html[data-deployment="production"] .testing-notice{display:none}
 .statement-review-table input:not([type=checkbox]),.statement-review-table select{width:100%;min-width:95px;min-height:36px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:5px 7px;font-size:12px}
 .statement-review-table .statement-description{min-width:190px}
 .statement-review-table .statement-review-check{display:block;white-space:nowrap;margin:3px 0}
+.statement-mobile-toggle,.statement-review-pagination,.statement-mobile-hint{display:none}
 .statement-import-status{margin:10px 0;color:var(--muted);font-size:13px}
 .statement-import-status.error{color:var(--red)}
 .statement-import-actions{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px}
@@ -523,6 +524,27 @@ html[data-deployment="production"] .testing-notice{display:none}
   .statement-import-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .statement-drop-zone{padding:14px}
   .statement-import-actions .btn{flex:1}
+  .statement-desktop-hint{display:none}
+  .statement-mobile-hint{display:block}
+  .statement-review-scroll{overflow:visible;border:0}
+  .statement-review-table,.statement-review-table tbody,.statement-review-table tr,.statement-review-table td{display:block;width:100%;min-width:0}
+  .statement-review-table thead{display:none}
+  .statement-review-table tr{border:1px solid var(--line);border-radius:12px;margin:0 0 8px;overflow:hidden;scroll-margin-top:90px}
+  .statement-review-table tr.statement-page-hidden{display:none}
+  .statement-review-table td{display:none;border:0;padding:7px 12px}
+  .statement-review-table tr.statement-expanded td{display:block}
+  .statement-review-table td:first-child,.statement-review-table tr.statement-expanded td:first-child{display:flex;align-items:flex-start;gap:10px;padding:12px}
+  .statement-review-table td:first-child input{margin-top:5px}
+  .statement-review-table td:not(:first-child)::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;font-weight:700;margin-bottom:4px}
+  .statement-review-table td:last-child{padding-bottom:12px}
+  .statement-review-table .statement-description{min-width:0}
+  .statement-mobile-toggle{display:block;flex:1;min-width:0;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+  .statement-mobile-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .statement-mobile-heading strong{display:-webkit-box;min-width:0;overflow:hidden;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .statement-mobile-heading span{white-space:nowrap;font-weight:700}
+  .statement-mobile-meta,.statement-mobile-status{display:block;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+  .statement-mobile-status{font-weight:700}
+  .statement-review-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;font-size:12px}
 }
 </style>
 </head>
@@ -1077,6 +1099,9 @@ function statementMoney(value,currency){
   if(negative)amount=-amount;
   return esc(currency||"")+" "+(negative?"-":"")+(amount/100n).toLocaleString()+"."+String(amount%100n).padStart(2,"0");
 }
+function statementDisplayDate(value){
+  return /^\d{4}-\d{2}-\d{2}$/.test(value||"")?value.split("-").reverse().join("/"):"Not identified";
+}
 function statementAmountInput(value){
   if(!Number.isSafeInteger(value))return "";
   var amount=BigInt(Math.abs(value));
@@ -1145,6 +1170,9 @@ function statementCategoryOptions(type,selected){
 function statementDuplicateLabel(status){
   return status==="exact-duplicate"?"Exact duplicate":status==="possible-duplicate"?"Possible duplicate":status==="requires-review"?"Requires review":"New transaction";
 }
+function statementReviewPagination(){
+  return '<nav class="statement-review-pagination" aria-label="Transaction review pages"><button class="btn ghost small" type="button" data-page-previous onclick="changeStatementReviewPage(-1)">Previous</button><span data-page-status aria-live="polite"></span><button class="btn ghost small" type="button" data-page-next onclick="changeStatementReviewPage(1)">Next</button></nav>';
+}
 function renderStatementImportReview(){
   if(!statementImportState)return;
   var review=statementImportState.review,statement=review.statement,dashboard=document.getElementById("accountDashboard");
@@ -1153,14 +1181,55 @@ function renderStatementImportReview(){
   var rows=review.transactions.map(function(row){
     var duplicate=row.duplicate||{status:"requires-review",reason:"Duplicate status is unavailable."};
     var attention=row.requiresReview||duplicate.status!=="new";
-    return '<tr data-import-id="'+esc(row.id)+'"><td><input data-field="selected" type="checkbox" aria-label="Select '+esc(row.description||"transaction")+'" '+(row.selected?'checked':'')+'></td><td><input data-field="date" type="date" aria-label="Transaction date" value="'+esc(row.date||"")+'"></td><td><input data-field="description" class="statement-description" maxlength="500" aria-label="Transaction description" value="'+esc(row.description||"")+'"></td><td><select data-field="type" aria-label="Transaction type" onchange="updateStatementType(this)"><option value="" '+(!row.type?'selected':'')+'>Choose</option><option value="income" '+(row.type==="income"?'selected':'')+'>Income</option><option value="expense" '+(row.type==="expense"?'selected':'')+'>Expense</option></select></td><td><select data-field="category" aria-label="Transaction category" '+(!row.type?'disabled':'')+'>'+statementCategoryOptions(row.type,row.category)+'</select></td><td><label class="muted">'+esc(row.originalCurrency)+' <input data-field="amount" type="number" min=".01" step=".01" aria-label="Original transaction amount" value="'+esc(statementAmountInput(row.amountMinor))+'"></label></td><td>'+(row.exchangeRate?esc(row.originalCurrency+' '+row.exchangeRate+' '+row.profileCurrency+' · '+(row.rateDate||"rate date unavailable")):"—")+'</td><td>'+statementMoney(row.profileAmountMinor,row.profileCurrency)+'</td><td><strong>'+esc(statementDuplicateLabel(duplicate.status))+'</strong><br><span class="muted">'+esc(duplicate.reason||"")+'</span>'+(duplicate.status==="exact-duplicate"?'<label class="statement-review-check"><input data-field="duplicateOverride" type="checkbox" '+(row.duplicateOverride?'checked':'')+'> Import exact match anyway</label>':'')+'</td><td>'+(attention?'<span class="badge">'+(row.requiresReview?"Needs review":"Duplicate warning")+'</span><label class="statement-review-check"><input data-field="reviewed" type="checkbox" '+(row.reviewed?'checked':'')+'> Reviewed</label><small class="muted">'+esc(row.reviewReason||"")+'</small>':"Ready")+'</td></tr>';
+    return '<tr data-import-id="'+esc(row.id)+'" data-original-currency="'+esc(row.originalCurrency)+'" data-duplicate-status="'+esc(duplicate.status)+'">'+
+      '<td><input data-field="selected" type="checkbox" aria-label="Select '+esc(row.description||"transaction")+'" '+(row.selected?'checked':'')+'><button type="button" class="statement-mobile-toggle" aria-expanded="false" onclick="toggleStatementMobileRow(this)"><span class="statement-mobile-heading"><strong data-mobile="description"></strong><span data-mobile="amount"></span></span><span class="statement-mobile-meta" data-mobile="meta"></span><span class="statement-mobile-status" data-mobile="status"></span><span class="statement-mobile-meta" data-mobile="toggle-label">Tap to review details</span></button></td>'+
+      '<td data-label="Date"><input data-field="date" type="date" aria-label="Transaction date" value="'+esc(row.date||"")+'"></td>'+
+      '<td data-label="Description"><input data-field="description" class="statement-description" maxlength="500" aria-label="Transaction description" value="'+esc(row.description||"")+'"></td>'+
+      '<td data-label="Type"><select data-field="type" aria-label="Transaction type" onchange="updateStatementType(this)"><option value="" '+(!row.type?'selected':'')+'>Choose</option><option value="income" '+(row.type==="income"?'selected':'')+'>Income</option><option value="expense" '+(row.type==="expense"?'selected':'')+'>Expense</option></select></td>'+
+      '<td data-label="Category"><select data-field="category" aria-label="Transaction category" '+(!row.type?'disabled':'')+'>'+statementCategoryOptions(row.type,row.category)+'</select></td>'+
+      '<td data-label="Original amount"><label class="muted">'+esc(row.originalCurrency)+' <input data-field="amount" type="number" min=".01" step=".01" aria-label="Original transaction amount" value="'+esc(statementAmountInput(row.amountMinor))+'"></label></td>'+
+      '<td data-label="Exchange rate">'+(row.exchangeRate?esc(row.originalCurrency+' '+row.exchangeRate+' '+row.profileCurrency+' · '+(row.rateDate||"rate date unavailable")):"—")+'</td>'+
+      '<td data-label="Converted amount">'+statementMoney(row.profileAmountMinor,row.profileCurrency)+'</td>'+
+      '<td data-label="Duplicate status"><strong>'+esc(statementDuplicateLabel(duplicate.status))+'</strong><br><span class="muted">'+esc(duplicate.reason||"")+'</span>'+(duplicate.status==="exact-duplicate"?'<label class="statement-review-check"><input data-field="duplicateOverride" type="checkbox" '+(row.duplicateOverride?'checked':'')+'> Import exact match anyway</label>':'')+'</td>'+
+      '<td data-label="Review status">'+(attention?'<span class="badge">'+(row.requiresReview?"Needs review":"Duplicate warning")+'</span><label class="statement-review-check"><input data-field="reviewed" type="checkbox" '+(row.reviewed?'checked':'')+'> Reviewed</label><small class="muted">'+esc(row.reviewReason||"")+'</small>':"Ready")+'</td></tr>';
   }).join("");
   dashboard.innerHTML=header("Transactions","Review statement","Edit and select transactions. Nothing is saved until you approve.",'<button class="btn ghost" onclick="cancelStatementImport()">Back to transactions</button>')+
-    '<section class="card statement-import-card"><div class="badge">Republic Bank Limited · experimental / sample-tested</div>'+(statement.bankIdentification==="user-selected"?'<p class="statement-import-status">Bank selected manually; verify every transaction against your statement.</p>':'')+'<dl class="statement-import-summary"><div><dt>Statement period</dt><dd>'+esc(statement.statementPeriod.startDate||"Not identified")+' – '+esc(statement.statementPeriod.endDate||"Not identified")+'</dd></div><div><dt><label for="statementImportDate">Statement date</label></dt><dd><input id="statementImportDate" type="date" value="'+esc(statement.statementDate||"")+'"></dd></div><div><dt>Currency</dt><dd>'+esc(statement.currency||"Not identified")+'</dd></div><div><dt>Transactions</dt><dd>'+review.transactions.length+'</dd></div><div><dt>Opening balance</dt><dd>'+statementMoney(statement.openingBalanceMinor,statement.currency)+'</dd></div><div><dt>Credits</dt><dd>'+statementMoney(statement.totalCreditsMinor,statement.currency)+'</dd></div><div><dt>Debits</dt><dd>'+statementMoney(statement.totalDebitsMinor,statement.currency)+'</dd></div><div><dt>Closing balance</dt><dd>'+statementMoney(statement.closingBalanceMinor,statement.currency)+'</dd></div></dl><p class="fineprint">Check the statement date and enter it if missing.</p><p class="statement-import-status" role="status">Balance validation: <strong>'+(validation.valid?"Passed":"Needs attention")+'</strong>. The statement text is not retained after this short-lived review session.</p>'+(errors?'<ul class="statement-validation-errors">'+errors+'</ul>':'')+'</section>'+
-    '<section class="card"><div class="section-title"><div><h2 style="margin:0">Transactions to review</h2><p class="muted">Select transactions to import. Exact duplicates start unselected; possible duplicates are warnings only.</p></div><button class="btn ghost small" type="button" onclick="refreshStatementReview()">Recheck review</button></div><p class="fineprint">Scroll horizontally to review all columns on smaller screens.</p><div class="statement-review-scroll" tabindex="0" aria-label="Scrollable transaction review table"><table class="statement-review-table"><thead><tr><th scope="col">Select</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Original amount</th><th scope="col">Exchange rate</th><th scope="col">Converted amount</th><th scope="col">Duplicate status</th><th scope="col">Review status</th></tr></thead><tbody id="statementImportRows">'+rows+'</tbody></table></div><p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p><div class="statement-import-summary" id="statementImportSelectionSummary"></div><div class="statement-import-actions"><button class="btn ghost" type="button" onclick="cancelStatementImport()">Cancel import</button><button class="btn" type="button" id="statementImportApprove" onclick="approveStatementImport()" '+(accountWriteBlocked?'disabled':'')+'>Review and approve selected</button></div></section>';
-  document.querySelectorAll("#statementImportRows [data-field]").forEach(function(element){element.addEventListener("change",updateStatementSelectionSummary);element.addEventListener("input",updateStatementSelectionSummary)});
+    '<section class="card statement-import-card"><div class="badge">Republic Bank Limited · experimental / sample-tested</div>'+(statement.bankIdentification==="user-selected"?'<p class="statement-import-status">Bank selected manually; verify every transaction against your statement.</p>':'')+'<dl class="statement-import-summary"><div><dt>Statement period</dt><dd>'+esc(statementDisplayDate(statement.statementPeriod.startDate))+' – '+esc(statementDisplayDate(statement.statementPeriod.endDate))+'</dd></div><div><dt><label for="statementImportDate">Statement date</label></dt><dd><input id="statementImportDate" type="date" value="'+esc(statement.statementDate||"")+'"></dd></div><div><dt>Currency</dt><dd>'+esc(statement.currency||"Not identified")+'</dd></div><div><dt>Transactions</dt><dd>'+review.transactions.length+'</dd></div><div><dt>Opening balance</dt><dd>'+statementMoney(statement.openingBalanceMinor,statement.currency)+'</dd></div><div><dt>Credits</dt><dd>'+statementMoney(statement.totalCreditsMinor,statement.currency)+'</dd></div><div><dt>Debits</dt><dd>'+statementMoney(statement.totalDebitsMinor,statement.currency)+'</dd></div><div><dt>Closing balance</dt><dd>'+statementMoney(statement.closingBalanceMinor,statement.currency)+'</dd></div></dl><p class="fineprint">Check the statement date and enter it if missing.</p><p class="statement-import-status" role="status">Balance validation: <strong>'+(validation.valid?"Passed":"Needs attention")+'</strong>. The statement text is not retained after this short-lived review session.</p>'+(errors?'<ul class="statement-validation-errors">'+errors+'</ul>':'')+'</section>'+
+    '<section class="card"><div class="section-title"><div><h2 style="margin:0">Transactions to review</h2><p class="muted">Select transactions to import. Exact duplicates start unselected; possible duplicates are warnings only.</p></div><button class="btn ghost small" type="button" onclick="refreshStatementReview()">Recheck review</button></div><p class="fineprint statement-desktop-hint">Scroll horizontally to review all columns if needed.</p><p class="fineprint statement-mobile-hint">Tap a transaction to review or edit its details.</p>'+statementReviewPagination()+'<div class="statement-review-scroll"><table class="statement-review-table"><thead><tr><th scope="col">Select</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Original amount</th><th scope="col">Exchange rate</th><th scope="col">Converted amount</th><th scope="col">Duplicate status</th><th scope="col">Review status</th></tr></thead><tbody id="statementImportRows">'+rows+'</tbody></table></div>'+statementReviewPagination()+'<p class="statement-import-status'+(statementImportMessage?' error':'')+'" id="statementImportMessage" role="'+(statementImportMessage?'alert':'status')+'">'+esc(statementImportMessage)+'</p><div class="statement-import-summary" id="statementImportSelectionSummary"></div><div class="statement-import-actions"><button class="btn ghost" type="button" onclick="cancelStatementImport()">Cancel import</button><button class="btn" type="button" id="statementImportApprove" onclick="approveStatementImport()" '+(accountWriteBlocked?'disabled':'')+'>Review and approve selected</button></div></section>';
+  document.querySelectorAll("#statementImportRows [data-field]").forEach(function(element){function update(){updateStatementMobileSummary(element.closest("tr"));updateStatementSelectionSummary()}element.addEventListener("change",update);element.addEventListener("input",update)});
+  document.querySelectorAll("#statementImportRows tr").forEach(updateStatementMobileSummary);
+  changeStatementReviewPage(0);
   updateStatementSelectionSummary();
   setAccountNavigation("activity");
+}
+function toggleStatementMobileRow(button){
+  var expanded=button.getAttribute("aria-expanded")==="true";
+  button.setAttribute("aria-expanded",String(!expanded));
+  button.querySelector('[data-mobile="toggle-label"]').textContent=expanded?"Tap to review details":"Hide details";
+  button.closest("tr").classList.toggle("statement-expanded",!expanded);
+}
+function updateStatementMobileSummary(row){
+  var description=row.querySelector('[data-field="description"]').value,date=row.querySelector('[data-field="date"]').value,type=row.querySelector('[data-field="type"]').value,category=row.querySelector('[data-field="category"]').value;
+  var amount=statementInputMinor(row.querySelector('[data-field="amount"]').value),reviewed=row.querySelector('[data-field="reviewed"]'),status=[];
+  if(row.dataset.duplicateStatus!=="new")status.push(statementDuplicateLabel(row.dataset.duplicateStatus));
+  if(reviewed)status.push(reviewed.checked?"Reviewed":"Needs review");
+  if(!status.length)status.push("Ready");
+  row.querySelector('[data-mobile="description"]').textContent=description||"Description missing";
+  row.querySelector('[data-mobile="amount"]').textContent=statementMoney(amount,row.dataset.originalCurrency);
+  row.querySelector('[data-mobile="meta"]').textContent=(date?statementDisplayDate(date):"Date missing")+" · "+(type==="income"?"Income":type==="expense"?"Expense":"Choose type")+(category?" · "+category:"");
+  row.querySelector('[data-mobile="status"]').textContent=status.join(" · ");
+}
+function changeStatementReviewPage(offset){
+  var rows=Array.from(document.querySelectorAll("#statementImportRows tr")),pages=Math.max(1,Math.ceil(rows.length/20));
+  var current=Number.isInteger(statementImportState.page)?statementImportState.page:0;
+  current=Math.max(0,Math.min(pages-1,current+offset));statementImportState.page=current;
+  rows.forEach(function(row,index){row.classList.toggle("statement-page-hidden",index<current*20||index>=(current+1)*20)});
+  document.querySelectorAll(".statement-review-pagination").forEach(function(nav){
+    nav.querySelector("[data-page-previous]").disabled=current===0;
+    nav.querySelector("[data-page-next]").disabled=current===pages-1;
+    nav.querySelector("[data-page-status]").textContent=rows.length?(current*20+1)+"–"+Math.min((current+1)*20,rows.length)+" of "+rows.length:"No transactions";
+  });
+  if(offset&&rows.length)rows[current*20].scrollIntoView({block:"start"});
 }
 function updateStatementType(select){
   var row=select.closest("tr"),category=row.querySelector('[data-field="category"]'),previous=category.value,type=select.value;

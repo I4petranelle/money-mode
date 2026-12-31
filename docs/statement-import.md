@@ -32,6 +32,8 @@ Balances and amounts are represented as integer minor units. The validator requi
 
 Categories are suggestions from categories already present in the application. Unknown or ambiguous descriptions default to the existing `Other` or `Other income` category and require review; transfers/deposits are not automatically treated as salary. Categories and transaction values remain editable.
 
+On small screens, transactions appear in pages of 20 with expandable review details. Edits and selections remain in the review when changing pages; all selected flagged transactions still require individual review.
+
 ## Currency conversion
 
 The importer reads the profile currency from the existing Sheet. Matching currencies are not converted. For USD/TTD differences, it requests historical daily reference rates from [Frankfurter](https://frankfurter.dev/) in one date-range request per currency pair. Requests include only currencies and dates, not statement or transaction text. The provider aggregates reference rates from central banks and other official sources; it is not the bank's settlement rate or a guarantee of the rate applied to a card or transfer.

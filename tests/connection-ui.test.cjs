@@ -106,6 +106,75 @@ test('statement review sends a user-entered statement date when rechecking', asy
   assert.equal(fixture.context.statementImportState.review.statement.statementDate, '2025-02-05');
 });
 
+test('mobile statement pages retain edits and selections across 100 transactions', () => {
+  const fixture = loadApp(async () => { throw new Error('unexpected'); });
+  const makeRow = index => {
+    const fields = {
+      selected: { checked: false }, date: { value: '2025-02-05' }, description: { value: 'Item ' + index },
+      type: { value: 'income' }, category: { value: 'Other income' }, amount: { value: '10.00' },
+      reviewed: { checked: false }, duplicateOverride: { checked: false }
+    };
+    const summary = { description: {}, amount: {}, meta: {}, status: {} };
+    return {
+      fields, summary, classList: makeClassList(), dataset: { importId: String(index), originalCurrency: 'TTD', duplicateStatus: 'new' },
+      querySelector(selector) {
+        const field = /^\[data-field="(.+)"\]$/.exec(selector);
+        const mobile = /^\[data-mobile="(.+)"\]$/.exec(selector);
+        return field ? fields[field[1]] : mobile ? summary[mobile[1]] : null;
+      },
+      scrollIntoView() { this.scrolled = true; }
+    };
+  };
+  const rows = Array.from({ length: 100 }, (_, index) => makeRow(index));
+  const makeNav = () => {
+    const elements = { '[data-page-previous]': {}, '[data-page-next]': {}, '[data-page-status]': {} };
+    return { elements, querySelector(selector) { return elements[selector]; } };
+  };
+  const navs = [makeNav(), makeNav()];
+  fixture.context.document.querySelectorAll = selector => selector === '#statementImportRows tr' ? rows : selector === '.statement-review-pagination' ? navs : [];
+  fixture.context.statementImportState = {};
+  fixture.context.changeStatementReviewPage(0);
+  assert.equal(rows[0].classList.contains('statement-page-hidden'), false);
+  assert.equal(rows[20].classList.contains('statement-page-hidden'), true);
+  assert.equal(navs[0].elements['[data-page-status]'].textContent, '1–20 of 100');
+  rows[0].fields.selected.checked = true;
+  rows[0].fields.description.value = 'Edited item';
+  rows[0].fields.reviewed.checked = true;
+  fixture.context.updateStatementMobileSummary(rows[0]);
+  assert.equal(rows[0].summary.description.textContent, 'Edited item');
+  assert.equal(rows[0].summary.meta.textContent, '05/02/2025 · Income · Other income');
+  assert.equal(rows[0].summary.status.textContent, 'Reviewed');
+  const toggle = {
+    expanded: 'false',
+    getAttribute() { return this.expanded; },
+    setAttribute(name, value) { this.expanded = value; },
+    querySelector() { return this.label; },
+    label: {},
+    closest() { return rows[0]; }
+  };
+  fixture.context.toggleStatementMobileRow(toggle);
+  assert.equal(toggle.expanded, 'true');
+  assert.equal(toggle.label.textContent, 'Hide details');
+  assert.equal(rows[0].classList.contains('statement-expanded'), true);
+  fixture.context.toggleStatementMobileRow(toggle);
+  assert.equal(toggle.expanded, 'false');
+  assert.equal(rows[0].classList.contains('statement-expanded'), false);
+  fixture.context.changeStatementReviewPage(1);
+  assert.equal(rows[0].classList.contains('statement-page-hidden'), true);
+  assert.equal(rows[20].classList.contains('statement-page-hidden'), false);
+  assert.equal(rows[20].scrolled, true);
+  rows[20].fields.selected.checked = true;
+  const edits = fixture.context.collectStatementEdits();
+  assert.equal(edits.length, 100);
+  assert.equal(edits[0].selected, true);
+  assert.equal(edits[0].description, 'Edited item');
+  assert.equal(edits[0].reviewed, true);
+  assert.equal(edits[20].selected, true);
+  fixture.context.changeStatementReviewPage(-1);
+  assert.equal(rows[0].fields.description.value, 'Edited item');
+  assert.equal(navs[1].elements['[data-page-previous]'].disabled, true);
+});
+
 test('signed-out users can start Google sign-in', async () => {
   const fixture = loadApp(async () => ({ ok: true, json: async () => ({ authenticated: false }) }));
   await fixture.context.refreshGoogleConnection();
