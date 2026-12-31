@@ -145,6 +145,34 @@ test('reads dated balance summaries and excludes the page footer from wrapped tr
   assert.deepEqual(writes.map(([, transaction]) => [transaction.type, transaction.amountMinor]), [['income', 7000], ['income', 123000]]);
 });
 
+test('reads the date under a periodic statement heading without using unrelated dates', async () => {
+  const lines = [
+    'REPUBLIC BANK LIMITED',
+    'PERIODIC STATEMENT',
+    'Example Street Date: 05/02/2025',
+    'Period: 01/02/2025 to 05/02/2025',
+    'Currency: TTD',
+    'Beginning Balance',
+    'as of 01/02/2025 0.00',
+    'Deposits & Other Credits 70.00',
+    'Cheques & Other Debits 0.00',
+    'Ending Balance',
+    'as of 05/02/2025 70.00',
+    'Date Description Amount Balance',
+    '01/02 Deposit 70.00 70.00'
+  ];
+  const extracted = await extractPdfText(makePdf([lines]));
+  const statement = republicBank.parseStatementText(extracted.text);
+  assert.equal(statement.statementDate, '2025-02-05');
+  assert.equal(validateStatement(statement).valid, true);
+  const sameLineDate = lines.filter(line => !line.includes('Example Street Date:'));
+  sameLineDate[1] = 'PERIODIC STATEMENT Date: 05/02/2025';
+  assert.equal(republicBank.parseStatementText(sameLineDate.join('\n')).statementDate, '2025-02-05');
+  const missingDate = lines.filter(line => !line.includes('Example Street Date:'));
+  missingDate.splice(3, 0, 'Unrelated Date: 04/02/2025');
+  assert.equal(republicBank.parseStatementText(missingDate.join('\n')).statementDate, null);
+});
+
 test('does not use a date or the next summary label as a missing balance', () => {
   const text = [
     'REPUBLIC BANK LIMITED',

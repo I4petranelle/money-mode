@@ -145,9 +145,21 @@ function parseStatementText(text, { bankSelected = false } = {}) {
   const periodLine = lines.find(line => /\b(?:statement\s+)?period\b/i.test(line)) || '';
   const periodIndex = periodLine.search(/\b(?:statement\s+)?period\b/i);
   const periodDates = periodLine.slice(periodIndex >= 0 ? periodIndex : 0).match(DATE_TOKEN) || [];
-  const statementDateLine = lines.find(line => /\bstatement\s+date\b|\bdate\s+of\s+statement\b/i.test(line)) || '';
+  const statementDateLine = summaryLines.find(line => /\bstatement\s+date\b|\bdate\s+of\s+statement\b/i.test(line)) || '';
   const statementDateMatch = statementDateLine.match(DATE_TOKEN);
-  const parsedStatementDate = statementDateMatch && parseCalendarDate(statementDateMatch[0]);
+  let statementDateText = statementDateMatch && statementDateMatch[0];
+  if (!statementDateText) {
+    const headerIndex = summaryLines.findIndex(line => /\bperiodic\s+statement\b/i.test(line));
+    if (headerIndex >= 0) {
+      const dateLabel = new RegExp('\\bdate\\s*:\\s*(' + DATE_TOKEN.source + ')', 'i');
+      for (let index = headerIndex; index < Math.min(summaryLines.length, headerIndex + 4); index += 1) {
+        if (index > headerIndex && /\bperiod\s*:/i.test(summaryLines[index])) break;
+        const match = dateLabel.exec(summaryLines[index]);
+        if (match) { statementDateText = match[1]; break; }
+      }
+    }
+  }
+  const parsedStatementDate = statementDateText && parseCalendarDate(statementDateText);
   const statementYear = parsedStatementDate && parsedStatementDate.slice(0, 4);
   let statementPeriod = inferDates(periodDates[0], periodDates[1], statementYear);
   if (!statementPeriod.startDate || !statementPeriod.endDate) {
@@ -162,7 +174,7 @@ function parseStatementText(text, { bankSelected = false } = {}) {
   const labeledCurrency = /\bcurrency\b\s*[:=-]?\s*([A-Za-z]{3})\b/i.exec(currencyEvidence);
   const currencyMatch = labeledCurrency || /\b([A-Z]{3})\b/.exec(currencyEvidence);
   const currency = currencyName || (currencyMatch ? currencyMatch[1].toUpperCase() : null);
-  const statementDate = statementDateMatch ? parseCalendarDate(statementDateMatch[0], statementPeriod.endDate && statementPeriod.endDate.slice(0, 4)) : null;
+  const statementDate = statementDateText ? parseCalendarDate(statementDateText, statementPeriod.endDate && statementPeriod.endDate.slice(0, 4)) : null;
   const statement = {
     bankId: 'republic-bank-tt',
     bankName: 'Republic Bank Limited',
