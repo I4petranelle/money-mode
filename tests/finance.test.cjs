@@ -68,8 +68,8 @@ test('demo filters retain date groups and distinguish years', () => {
   context.filterTx('all', { classList: { add() {} } });
   let html = elements.txlist.innerHTML;
   assert.equal((html.match(/class="transaction-date"/g) || []).length, 2);
-  assert.ok(html.indexOf('2026</h3>') < html.indexOf('New meal'));
-  assert.ok(html.indexOf('Pay') < html.indexOf('2025</h3>'));
+  assert.ok(html.indexOf('2026</h2>') < html.indexOf('New meal'));
+  assert.ok(html.indexOf('Pay') < html.indexOf('2025</h2>'));
   context.filterTx('expense', { classList: { add() {} } });
   html = elements.txlist.innerHTML;
   assert.equal((html.match(/class="transaction-date"/g) || []).length, 2);

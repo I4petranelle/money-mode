@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://money-mode-five.vercel.app/sitemap.xml

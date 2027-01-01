@@ -1,8 +1,65 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+
+test('build publishes distinct metadata and valid social images without indexing shared pages', async () => {
+  const root = path.join(__dirname, '..');
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'inbalance-build-test-'));
+  try {
+    mkdirSync(path.join(temp, 'scripts'));
+    mkdirSync(path.join(temp, 'public'));
+    cpSync(path.join(root, 'assets'), path.join(temp, 'assets'), { recursive: true });
+    for (const file of ['build.cjs', 'social-images.cjs']) copyFileSync(path.join(root, 'scripts', file), path.join(temp, 'scripts', file));
+    for (const file of ['money-mode.html', 'admin.html', 'trip-budget.html']) copyFileSync(path.join(root, file), path.join(temp, file));
+    for (const file of ['index.html', 'terms.html', '404.html', 'sitemap.xml', 'robots.txt']) copyFileSync(path.join(root, 'public', file), path.join(temp, 'public', file));
+    const result = spawnSync(process.execPath, [path.join(temp, 'scripts', 'build.cjs')], {
+      env: { ...process.env, VERCEL_ENV: 'preview', NODE_PATH: path.join(root, 'node_modules') },
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const pages = [
+      ['index.html', '/', 'home'],
+      ['money-mode.html', '/app', 'app'],
+      ['privacy.html', '/privacy', 'privacy'],
+      ['terms.html', '/terms', 'terms'],
+      ['trip-budget.html', '/trip-budget', 'trip'],
+      ['admin.html', '/admin', 'admin']
+    ];
+    const titles = new Set(), descriptions = new Set(), images = new Set();
+    const { loadImage } = require('@napi-rs/canvas');
+    for (const [file, route, image] of pages) {
+      const html = readFileSync(path.join(temp, 'public', file), 'utf8');
+      const title = html.match(/<title>([^<]+)<\/title>/)[1];
+      const description = html.match(/<meta name="description" content="([^"]+)">/)[1];
+      titles.add(title);
+      descriptions.add(description);
+      assert.match(html, new RegExp(`<link rel="canonical" href="https://money-mode-five\\.vercel\\.app${route}">`));
+      assert.ok(html.includes(`content="https://money-mode-five.vercel.app/social-${image}.png"`));
+      assert.match(html, /rel="icon"/);
+      const bytes = readFileSync(path.join(temp, 'public', `social-${image}.png`));
+      const decoded = await loadImage(bytes);
+      assert.equal(decoded.width, 1200);
+      assert.equal(decoded.height, 630);
+      images.add(bytes.toString('base64'));
+      if (route === '/admin' || route === '/trip-budget') assert.match(html, /name="robots" content="noindex/);
+    }
+    assert.equal(titles.size, pages.length);
+    assert.equal(descriptions.size, pages.length);
+    assert.equal(images.size, pages.length);
+    const sitemap = readFileSync(path.join(temp, 'public', 'sitemap.xml'), 'utf8');
+    assert.match(sitemap, /\/privacy<\/loc>/);
+    assert.doesNotMatch(sitemap, /\/admin|\/trip-budget/);
+    assert.match(readFileSync(path.join(temp, 'public', '404.html'), 'utf8'), /We couldn't find that page/);
+    const config = JSON.parse(readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+    assert.equal(config.rewrites.find(rewrite => rewrite.source === '/privacy').destination, '/privacy.html');
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
 
 test('preview build skips database migrations and seeds', () => {
   const filename = path.join(__dirname, '..', 'scripts', 'vercel-build.cjs');

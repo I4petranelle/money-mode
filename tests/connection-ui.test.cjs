@@ -35,6 +35,8 @@ function loadApp(fetch, recovery = async () => ({ status: 'none' })) {
   const privacyView = { innerHTML: '', classList: { add() {}, remove() {} } };
   const sessionValues = new Map();
   const sessionStorage = { getItem(key) { return sessionValues.get(key) || null; }, setItem(key, value) { sessionValues.set(key, value); }, removeItem(key) { sessionValues.delete(key); } };
+  const localValues = new Map();
+  const localStorage = { getItem(key) { return localValues.get(key) || null; }, setItem(key, value) { localValues.set(key, value); } };
   const elements = { connectionLoader: { hidden: true }, accountMobileNav, accountNavBackdrop, accountMenuToggle };
   const listeners = {};
   const document = {
@@ -49,7 +51,7 @@ function loadApp(fetch, recovery = async () => ({ status: 'none' })) {
     if (!response.ok || !response.json || !['/api/auth/session', '/api/records'].includes(url)) return response;
     return { ...response, json: async () => ({ ...(url === '/api/auth/session' ? { privacyVersion: PRIVACY_VERSION } : { privacyRequired: false }), ...await response.json() }) };
   };
-  const context = vm.createContext({ document, sessionStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
+  const context = vm.createContext({ document, sessionStorage, localStorage, crypto: require('node:crypto').webcrypto, location: { protocol: 'https:', search: '' }, window: { scrollTo() {} }, URLSearchParams, fetch: wrappedFetch, console, setTimeout, clearTimeout });
   vm.runInContext(script, context);
   return { context, status, actions, accountMain, dashboard, accountNav, accountMobileNav, accountNavBackdrop, accountMenuToggle, sessionStorage, elements, listeners, privacyView, body: document.body };
 }
@@ -265,7 +267,7 @@ test('statement review presents a compact heading and select-all control', () =>
     }]
   } };
   fixture.context.renderStatementImportReview();
-  assert.match(fixture.dashboard.innerHTML, /<h3>Transactions<\/h3>/);
+  assert.match(fixture.dashboard.innerHTML, /<h2>Transactions<\/h2>/);
   assert.doesNotMatch(fixture.dashboard.innerHTML, /experimental|sample.tested|not fully supported|not.*certified/i);
   assert.match(fixture.dashboard.innerHTML, /onchange="selectAllStatementRows\(this.checked\)"> Select all \(1\)/);
   assert.match(fixture.dashboard.innerHTML, /class="btn small" type="button" id="statementImportApprove"/);
@@ -548,6 +550,38 @@ test('signed-out users can start Google sign-in', async () => {
   assert.match(fixture.actions.innerHTML, /href="\/api\/auth\/start"/);
   assert.match(fixture.actions.innerHTML, /Continue with Google/);
   assert.equal(fixture.elements.connectionLoader.hidden, true);
+});
+
+test('last-used badge appears only after a confirmed Google session', async () => {
+  let authenticated = false;
+  const fixture = loadApp(async () => ({
+    ok: true,
+    json: async () => ({ authenticated, privacyRequired: authenticated, privacyVersion: PRIVACY_VERSION })
+  }));
+  await fixture.context.refreshGoogleConnection();
+  assert.doesNotMatch(fixture.actions.innerHTML, /Last used/);
+  authenticated = true;
+  await fixture.context.refreshGoogleConnection();
+  authenticated = false;
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.actions.innerHTML, /Continue with Google.*Last used/);
+});
+
+test('unavailable browser storage does not prevent Google sign-in or show a false badge', async () => {
+  const fixture = loadApp(async () => ({
+    ok: true,
+    json: async () => ({ authenticated: true, privacyRequired: true, privacyVersion: PRIVACY_VERSION })
+  }));
+  const warnings = [];
+  fixture.context.console = { warn(message) { warnings.push(message); } };
+  fixture.context.localStorage = {
+    getItem() { throw Object.assign(new Error('blocked'), { name: 'SecurityError' }); },
+    setItem() { throw Object.assign(new Error('blocked'), { name: 'SecurityError' }); }
+  };
+  await fixture.context.refreshGoogleConnection();
+  assert.match(fixture.privacyView.innerHTML, /Privacy notice/);
+  assert.doesNotMatch(fixture.actions.innerHTML, /Last used/);
+  assert.ok(warnings.length > 0);
 });
 
 test('connection loader is visible while checking and hides after failure', async () => {
@@ -906,8 +940,8 @@ test('account activity groups dates and keeps groups correct after filtering', (
   fixture.context.renderAccountActivity();
   let html = fixture.elements.accountTxList.innerHTML;
   assert.equal((html.match(/class="transaction-date"/g) || []).length, 2);
-  assert.ok(html.indexOf('2026</h3>') < html.indexOf('Lunch'));
-  assert.ok(html.indexOf('Pay') < html.indexOf('2025</h3>'));
+  assert.ok(html.indexOf('2026</h2>') < html.indexOf('Lunch'));
+  assert.ok(html.indexOf('Pay') < html.indexOf('2025</h2>'));
   assert.match(html, /Edit transaction/);
   assert.match(html, /<small>Food<\/small>/);
   assert.doesNotMatch(html, /<small>Food ·/);
